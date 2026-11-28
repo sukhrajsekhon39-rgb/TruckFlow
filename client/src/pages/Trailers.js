@@ -13,14 +13,14 @@ export default function Trailers() {
       api={trailersApi}
       emptyIcon={<Container size={32} />}
       fields={[
-        { key: 'unitNumber', label: 'Unit #', placeholder: 'T-201' },
+        { key: 'unitNumber', label: 'Unit #', placeholder: 'T-201', required: true, maxLength: 30 },
         { key: 'type', label: 'Type', type: 'select', options: ['Dry Van', 'Reefer', 'Flatbed', 'Step Deck', 'Lowboy', 'Other'] },
-        { key: 'length', label: 'Length (ft)', type: 'number', placeholder: '53' },
-        { key: 'year', label: 'Year', type: 'number' },
+        { key: 'length', label: 'Length (ft)', type: 'number', placeholder: '53', checks: ['positive', v => (!v || Number(v) <= 65 ? '' : 'Trailers are 65 ft or shorter.')] },
+        { key: 'year', label: 'Year', type: 'number', checks: ['year'] },
         { key: 'make', label: 'Make', placeholder: 'Wabash' },
-        { key: 'vin', label: 'VIN' },
-        { key: 'licensePlate', label: 'License Plate' },
-        { key: 'state', label: 'State' },
+        { key: 'vin', label: 'VIN', checks: ['vin'], upper: true, maxLength: 17 },
+        { key: 'licensePlate', label: 'License Plate', upper: true, maxLength: 12 },
+        { key: 'state', label: 'State', placeholder: 'IL', checks: ['state'], upper: true, maxLength: 2 },
         { key: 'status', label: 'Status', type: 'select', options: ['Active', 'In Shop', 'Out of Service'] },
         { key: 'insuranceExpiry', label: 'Insurance Expiry', type: 'date' },
         { key: 'registrationExpiry', label: 'Registration Expiry', type: 'date' },

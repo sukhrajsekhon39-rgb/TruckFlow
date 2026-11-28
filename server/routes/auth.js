@@ -166,6 +166,15 @@ router.get('/me', requireAuth, async (req, res) => {
 });
 
 // PATCH /api/auth/me — name, and email (email needs the current password)
+// First-run tour: { done: true } when it's finished or skipped, { done: false } to show it again
+router.post('/me/tour', requireAuth, async (req, res) => {
+  try {
+    const done = req.body?.done !== false;
+    await User.updateOne({ _id: req.user._id }, done ? { $set: { tourCompletedAt: new Date() } } : { $unset: { tourCompletedAt: 1 } });
+    res.json({ tourDone: done });
+  } catch (err) { serverError(res, err); }
+});
+
 router.patch('/me', requireAuth, async (req, res) => {
   try {
     const user = await User.findById(req.user._id).select('+passwordHash');

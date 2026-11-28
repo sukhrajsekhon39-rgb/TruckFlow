@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Save, Building2, UserRound, KeyRound, MonitorSmartphone, AlertTriangle } from 'lucide-react';
+import { Save, Building2, UserRound, KeyRound, MonitorSmartphone, AlertTriangle, Compass } from 'lucide-react';
+import { startTour } from '../components/Tour';
 import { authApi, apiError } from '../utils/api';
 import { useAuth } from '../auth/AuthContext';
 import { PasswordRules, passwordOk } from '../auth/AuthShell';
 import useDocumentTitle from '../utils/useDocumentTitle';
+import { rules, validateForm, focusFirstError } from '../utils/validate';
 
 function Section({ icon: Icon, title, sub, children, danger }) {
   return (
@@ -22,12 +24,15 @@ function Section({ icon: Icon, title, sub, children, danger }) {
   );
 }
 
+// Fields are found by their element id, so map form keys to ids for focusing
+const toIds = (errors, ids) => Object.fromEntries(Object.keys(errors).map(k => [ids[k] || k, errors[k]]));
+
 function Field({ id, label, error, hint, children }) {
   return (
-    <div className="form-group">
+    <div className={`form-group${error ? ' has-error' : ''}`} data-field={id}>
       <label className="form-label" htmlFor={id}>{label}</label>
       {children}
-      {error ? <div className="settings-error">{error}</div> : hint ? <div className="settings-hint">{hint}</div> : null}
+      {error ? <div className="field-error" role="alert">{error}</div> : hint ? <div className="settings-hint">{hint}</div> : null}
     </div>
   );
 }
@@ -39,6 +44,7 @@ function CompanySection() {
   const [form, setForm] = useState(() => ({ ...company }));
   const [prefilled, setPrefilled] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState({});
 
   // Earlier versions kept invoice details in this browser only. Offer them once.
   useEffect(() => {
@@ -53,10 +59,19 @@ function CompanySection() {
     } catch {}
   }, [company]);
 
-  const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
+  const set = k => e => { setForm(f => ({ ...f, [k]: e.target.value })); setErrors(x => ({ ...x, [k]: undefined })); };
   const save = async e => {
     e.preventDefault();
-    if (!form.name?.trim()) { toast.error('Company name can’t be empty.'); return; }
+    const x = validateForm(form, {
+      name: { label: 'Company name', checks: ['required'] },
+      phone: { checks: ['phone'] },
+      email: { checks: ['email'] },
+      website: { checks: ['url'] },
+      mc: { checks: ['mc'] },
+      dot: { checks: ['dot'] },
+    });
+    setErrors(x);
+    if (Object.keys(x).length) { focusFirstError(toIds(x, { name: 'co-name', phone: 'co-phone', email: 'co-email', website: 'co-web', mc: 'co-mc', dot: 'co-dot' })); return; }
     setSaving(true);
     try {
       const { data } = await authApi.updateCompany(form);
@@ -75,12 +90,12 @@ function CompanySection() {
       <form onSubmit={save} className="settings-form">
         <fieldset disabled={!isOwner} className="settings-fieldset">
           <div className="grid-2">
-            <Field id="co-name" label="Company name"><input id="co-name" className="form-control" value={form.name || ''} onChange={set('name')} autoComplete="organization" /></Field>
-            <Field id="co-phone" label="Phone"><input id="co-phone" className="form-control" value={form.phone || ''} onChange={set('phone')} placeholder="555-000-0000" autoComplete="tel" /></Field>
-            <Field id="co-email" label="Billing email"><input id="co-email" className="form-control" type="email" value={form.email || ''} onChange={set('email')} /></Field>
-            <Field id="co-web" label="Website"><input id="co-web" className="form-control" value={form.website || ''} onChange={set('website')} /></Field>
-            <Field id="co-mc" label="MC number"><input id="co-mc" className="form-control mono" value={form.mc || ''} onChange={set('mc')} placeholder="MC-123456" /></Field>
-            <Field id="co-dot" label="DOT number"><input id="co-dot" className="form-control mono" value={form.dot || ''} onChange={set('dot')} placeholder="1234567" /></Field>
+            <Field id="co-name" label="Company name" error={errors.name}><input id="co-name" className="form-control" value={form.name || ''} onChange={set('name')} autoComplete="organization" /></Field>
+            <Field id="co-phone" label="Phone" error={errors.phone}><input id="co-phone" className="form-control" value={form.phone || ''} onChange={set('phone')} placeholder="555-000-0000" autoComplete="tel" /></Field>
+            <Field id="co-email" label="Billing email" error={errors.email}><input id="co-email" className="form-control" type="email" value={form.email || ''} onChange={set('email')} /></Field>
+            <Field id="co-web" label="Website" error={errors.website}><input id="co-web" className="form-control" value={form.website || ''} onChange={set('website')} /></Field>
+            <Field id="co-mc" label="MC number" error={errors.mc}><input id="co-mc" className="form-control mono" value={form.mc || ''} onChange={set('mc')} placeholder="MC-123456" /></Field>
+            <Field id="co-dot" label="DOT number" error={errors.dot}><input id="co-dot" className="form-control mono" value={form.dot || ''} onChange={set('dot')} placeholder="1234567" /></Field>
           </div>
           <Field id="co-address" label="Address"><input id="co-address" className="form-control" value={form.address || ''} onChange={set('address')} placeholder="123 Main St, Chicago, IL 60601" autoComplete="street-address" /></Field>
         </fieldset>
@@ -104,10 +119,16 @@ function ProfileSection() {
 
   const save = async e => {
     e.preventDefault();
-    setErrors({});
+    const x = {};
+    if (rules.required(name)) x.name = 'Enter your name.';
+    const badEmail = rules.required(email, 'Email') || rules.email(email);
+    if (badEmail) x.email = badEmail;
+    if (emailChanged && !currentPassword) x.currentPassword = 'Enter your current password to change your email.';
+    setErrors(x);
+    if (Object.keys(x).length) { focusFirstError(toIds(x, { name: 'me-name', email: 'me-email', currentPassword: 'me-pw' })); return; }
     setSaving(true);
     try {
-      const { data } = await authApi.updateMe({ name, email: email.trim(), currentPassword: emailChanged ? currentPassword : undefined });
+      const { data } = await authApi.updateMe({ name: name.trim(), email: email.trim(), currentPassword: emailChanged ? currentPassword : undefined });
       setUser(data.user);
       setCurrentPassword('');
       toast.success('Profile saved');
@@ -241,6 +262,14 @@ function DangerSection() {
   );
 }
 
+function TourSection() {
+  return (
+    <Section icon={Compass} title="Tour" sub="A one-minute walk through where everything is in TruckFlow.">
+      <div><button type="button" className="btn btn-secondary" onClick={startTour}><Compass size={15} /> Take the tour</button></div>
+    </Section>
+  );
+}
+
 export default function Settings() {
   useDocumentTitle('Settings');
   const { company } = useAuth();
@@ -254,6 +283,7 @@ export default function Settings() {
         <CompanySection />
         <ProfileSection />
         <PasswordSection />
+        <TourSection />
         <SessionsSection />
         <DangerSection />
       </div>

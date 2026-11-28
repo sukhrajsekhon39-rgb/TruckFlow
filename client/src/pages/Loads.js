@@ -2,12 +2,13 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { loadsApi, driversApi, trucksApi, trailersApi, brokersApi, milesApi } from '../utils/api';
-import { Plus, Search, Filter, Trash2, Eye, MapPin, Navigation, Package, ChevronUp, ChevronDown, ChevronsUpDown, Pencil } from 'lucide-react';
+import { Plus, Search, Filter, Trash2, Eye, MapPin, Navigation, Package, ChevronUp, ChevronDown, ChevronsUpDown, Pencil, Users, Truck, Container, Building2, Check, ArrowRight } from 'lucide-react';
 import { format } from 'date-fns';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import DateTimePicker from '../components/DateTimePicker';
 import Select, { STATUS_DOTS } from '../components/Select';
 import useDocumentTitle from '../utils/useDocumentTitle';
+import { rules, check, focusFirstError } from '../utils/validate';
 
 const STATUS_OPTIONS = ['Pending', 'In Transit', 'Delivered', 'Invoiced', 'Paid'];
 
@@ -34,13 +35,93 @@ function G({ cols, children, gap = 12, isMobile }) {
   );
 }
 
-function F({ label, children }) {
+function F({ label, name, error, required, children }) {
   return (
-    <div className="form-group">
-      <label className="form-label">{label}</label>
+    <div className={`form-group${error ? ' has-error' : ''}`} data-field={name}>
+      <label className="form-label">{label}{required && <span className="req" aria-hidden="true"> *</span>}</label>
       {children}
+      {error && <div className="field-error" role="alert">{error}</div>}
     </div>
   );
+}
+
+// The things a load links to. Each one is added on its own page; ?new=1 opens that page's Add form,
+// and returnTo brings the user back to a fresh load form once it's saved.
+const SETUP = [
+  { key: 'driver',  list: 'drivers',  path: '/drivers',  label: 'driver',  Icon: Users,     why: 'Who’s driving the load' },
+  { key: 'truck',   list: 'trucks',   path: '/trucks',   label: 'truck',   Icon: Truck,     why: 'The power unit on the load' },
+  { key: 'trailer', list: 'trailers', path: '/trailers', label: 'trailer', Icon: Container, why: 'What the freight rides in' },
+  { key: 'broker',  list: 'brokers',  path: '/brokers',  label: 'broker',  Icon: Building2, why: 'Who you bill on the invoice' },
+];
+const DRAFT_KEY = 'tf_load_draft';
+const joinList = a => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+const setupLink = path => `${path}?new=1&returnTo=${encodeURIComponent('/loads?new=1')}`;
+
+// Shown on the Loads page until the company has at least one of each
+function SetupChecklist({ lists }) {
+  const navigate = useNavigate();
+  const missing = SETUP.filter(x => !lists[x.list].length);
+  if (!missing.length) return null;
+  const done = SETUP.length - missing.length;
+  return (
+    <section className="card setup-card" aria-labelledby="setup-title">
+      <div className="setup-head">
+        <div>
+          <h2 id="setup-title" className="setup-title">Set up your fleet</h2>
+          <p className="setup-sub">Add a driver, truck, trailer and broker first. Then you can pick them on each load and your invoices are complete.</p>
+        </div>
+        <span className="setup-count">{done} of {SETUP.length}</span>
+      </div>
+      <div className="setup-steps">
+        {SETUP.map(({ key, list, path, label, Icon, why }) => {
+          const ok = lists[list].length > 0;
+          return ok ? (
+            <div key={key} className="setup-step is-done">
+              <span className="setup-icon"><Check size={15} /></span>
+              <span><strong>{label[0].toUpperCase() + label.slice(1)}</strong><small>{lists[list].length} added</small></span>
+            </div>
+          ) : (
+            <button key={key} type="button" className="setup-step" onClick={() => navigate(`${path}?new=1`)}>
+              <span className="setup-icon"><Icon size={15} /></span>
+              <span><strong>Add a {label}</strong><small>{why}</small></span>
+              <ArrowRight size={14} className="setup-go" />
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+// In the load form: stands in for a dropdown that has nothing to choose yet
+function EmptyPick({ label, onAdd }) {
+  return (
+    <button type="button" className="form-control setup-slot" onClick={onAdd}>
+      <Plus size={14} /> No {label}s yet. Add one
+    </button>
+  );
+}
+
+const LOAD_NUMBER_OK = v => (!v.trim() || /^[\w\-#/. ]{1,30}$/.test(v.trim()) ? '' : 'Letters, numbers, spaces and - # / . only.');
+const req = (v, label) => rules.required(v, label);
+
+function validateLoad(form) {
+  const x = {};
+  const put = (key, msg) => { if (msg && !x[key]) x[key] = msg; };
+  put('loadNumber', LOAD_NUMBER_OK(form.loadNumber || ''));
+  put('rate', req(form.rate, 'Rate') || rules.positive(form.rate));
+  for (const side of ['pickup', 'delivery']) {
+    const name = side === 'pickup' ? 'Pickup' : 'Delivery';
+    put(`${side}.city`, req(form[`${side}.city`], `${name} city`));
+    put(`${side}.state`, !String(form[`${side}.state`] || '').trim() ? 'Required.' : rules.state(form[`${side}.state`]) ? '2 letters.' : '');
+    put(`${side}.zip`, rules.zip(form[`${side}.zip`]));
+  }
+  const pu = form['pickup.scheduledTime'], de = form['delivery.scheduledTime'];
+  if (pu && de && new Date(de) < new Date(pu)) put('delivery.scheduledTime', 'Delivery can’t be before pickup.');
+  put('miles', check(form.miles, ['number']));
+  put('weight', check(form.weight, ['number', v => (!v || Number(v) <= 200000 ? '' : 'That’s heavier than any legal load. Check the weight.')]));
+  put('notes', rules.maxLength(2000)(form.notes));
+  return x;
 }
 
 function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers }) {
@@ -70,8 +151,31 @@ function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers 
   });
   const [saving, setSaving] = useState(false);
   const [calcMiles, setCalcMiles] = useState(false);
+  const [errors, setErrors] = useState({});
+  const navigate = useNavigate();
 
-  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const set = (k, v) => {
+    setForm(f => ({ ...f, [k]: v }));
+    setErrors(x => (x[k] ? { ...x, [k]: undefined } : x));
+  };
+
+  // Bring back what was typed before the user left to add a driver, truck, trailer or broker
+  useEffect(() => {
+    if (isEdit) return;
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
+      if (draft && typeof draft === 'object') setForm(f => ({ ...f, ...draft }));
+    } catch {}
+    sessionStorage.removeItem(DRAFT_KEY);
+  }, [isEdit]);
+
+  const lists = { drivers, trucks, trailers, brokers };
+  const missing = SETUP.filter(x => !lists[x.list].length);
+  const goAdd = path => {
+    if (!isEdit) sessionStorage.setItem(DRAFT_KEY, JSON.stringify(form));
+    onClose();
+    navigate(setupLink(path));
+  };
 
   const [milesEdited, setMilesEdited] = useState(!!load?.miles);
 
@@ -102,21 +206,32 @@ function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers 
       form['delivery.city'], form['delivery.state'], form['delivery.zip']]);
 
   const handleSubmit = async () => {
+    const x = validateLoad(form);
+    setErrors(x);
+    if (Object.keys(x).length) {
+      focusFirstError(x);
+      toast.error(Object.keys(x).length === 1 ? 'Check the highlighted field.' : `Check the ${Object.keys(x).length} highlighted fields.`);
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
-        status: form.status, loadNumber: form.loadNumber || undefined,
+        status: form.status, loadNumber: form.loadNumber.trim() || undefined,
         driver: form.driver || undefined, truck: form.truck || undefined,
         trailer: form.trailer || undefined, broker: form.broker || undefined,
         rate: parseFloat(form.rate) || 0, miles: parseFloat(form.miles) || 0,
-        commodity: form.commodity, weight: parseFloat(form.weight) || undefined, notes: form.notes,
-        pickup: { address: form['pickup.address'], city: form['pickup.city'], state: form['pickup.state'], zip: form['pickup.zip'], scheduledTime: form['pickup.scheduledTime'] ? new Date(form['pickup.scheduledTime']).toISOString() : undefined },
-        delivery: { address: form['delivery.address'], city: form['delivery.city'], state: form['delivery.state'], zip: form['delivery.zip'], scheduledTime: form['delivery.scheduledTime'] ? new Date(form['delivery.scheduledTime']).toISOString() : undefined },
+        commodity: form.commodity?.trim(), weight: parseFloat(form.weight) || undefined, notes: form.notes,
+        pickup: { address: form['pickup.address'], city: form['pickup.city'].trim(), state: form['pickup.state'].trim().toUpperCase(), zip: form['pickup.zip'].trim().toUpperCase(), scheduledTime: form['pickup.scheduledTime'] ? new Date(form['pickup.scheduledTime']).toISOString() : undefined },
+        delivery: { address: form['delivery.address'], city: form['delivery.city'].trim(), state: form['delivery.state'].trim().toUpperCase(), zip: form['delivery.zip'].trim().toUpperCase(), scheduledTime: form['delivery.scheduledTime'] ? new Date(form['delivery.scheduledTime']).toISOString() : undefined },
       };
       if (isEdit) { await loadsApi.update(load._id, payload); toast.success('Load updated!'); }
       else { await loadsApi.create(payload); toast.success('Load created!'); }
       onSaved(); onClose();
-    } catch (err) { toast.error(err.response?.data?.error || 'Error saving load'); }
+    } catch (err) {
+      const msg = err.response?.data?.error || 'Error saving load';
+      if (/load number/i.test(msg)) { setErrors({ loadNumber: msg }); focusFirstError({ loadNumber: msg }); }
+      else toast.error(msg);
+    }
     finally { setSaving(false); }
   };
 
@@ -130,6 +245,22 @@ function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers 
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
 
+          {missing.length > 0 && (
+            <div className="setup-banner" role="note">
+              <div>
+                <strong>Add your {joinList(missing.map(m => m.label + 's'))} first</strong>
+                <p>Loads are linked to them, and the broker is who the invoice is billed to. You can still save this load and fill them in later.{!isEdit && ' What you’ve typed here is kept.'}</p>
+              </div>
+              <div className="setup-banner-actions">
+                {missing.map(m => (
+                  <button key={m.key} type="button" className="btn btn-secondary btn-sm" onClick={() => goAdd(m.path)}>
+                    <m.Icon size={14} /> Add {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Row 1: Status / Load# / Rate */}
           <G cols="1fr 1fr 1fr" isMobile={isMobile}>
             <F label="Status">
@@ -137,49 +268,53 @@ function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers 
                 {STATUS_OPTIONS.map(s => <option key={s}>{s}</option>)}
               </Select>
             </F>
-            <F label="Load # (auto if blank)">
-              <input className="form-control mono" value={form.loadNumber} onChange={e => set('loadNumber', e.target.value)} placeholder="TF-00001" />
+            <F label="Load # (auto if blank)" name="loadNumber" error={errors.loadNumber}>
+              <input className="form-control mono" value={form.loadNumber} onChange={e => set('loadNumber', e.target.value)} placeholder="TF-00001" maxLength={30} />
             </F>
-            <F label="Rate ($)">
-              <input type="number" className="form-control" value={form.rate} onChange={e => set('rate', e.target.value)} placeholder="0.00" />
+            <F label="Rate ($)" name="rate" error={errors.rate} required>
+              <input inputMode="decimal" className="form-control" value={form.rate} onChange={e => set('rate', e.target.value)} placeholder="0.00" />
             </F>
           </G>
 
           {/* Row 2: Driver / Truck / Trailer */}
           <G cols="1fr 1fr 1fr" isMobile={isMobile}>
             <F label="Driver">
+              {!drivers.length ? <EmptyPick label="driver" onAdd={() => goAdd('/drivers')} /> :
               <Select value={form.driver} onChange={v => set('driver', v)}>
                 <option value="">Select driver</option>
                 {drivers.map(d => <option key={d._id} value={d._id}>{d.name}</option>)}
-              </Select>
+              </Select>}
             </F>
             <F label="Truck">
+              {!trucks.length ? <EmptyPick label="truck" onAdd={() => goAdd('/trucks')} /> :
               <Select value={form.truck} onChange={v => set('truck', v)}>
                 <option value="">Select truck</option>
                 {trucks.map(t => <option key={t._id} value={t._id}>{t.unitNumber}{t.make ? ` – ${t.make}` : ''}</option>)}
-              </Select>
+              </Select>}
             </F>
             <F label="Trailer">
+              {!trailers.length ? <EmptyPick label="trailer" onAdd={() => goAdd('/trailers')} /> :
               <Select value={form.trailer} onChange={v => set('trailer', v)}>
                 <option value="">Select trailer</option>
                 {trailers.map(t => <option key={t._id} value={t._id}>{t.unitNumber}{t.type ? ` – ${t.type}` : ''}</option>)}
-              </Select>
+              </Select>}
             </F>
           </G>
 
           {/* Row 3: Broker / Commodity / Weight */}
           <G cols="1fr 1fr 1fr" isMobile={isMobile}>
             <F label="Broker">
+              {!brokers.length ? <EmptyPick label="broker" onAdd={() => goAdd('/brokers')} /> :
               <Select value={form.broker} onChange={v => set('broker', v)}>
                 <option value="">Select broker</option>
                 {brokers.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
-              </Select>
+              </Select>}
             </F>
             <F label="Commodity">
-              <input className="form-control" value={form.commodity} onChange={e => set('commodity', e.target.value)} placeholder="e.g. Auto Parts" />
+              <input className="form-control" maxLength={100} value={form.commodity} onChange={e => set('commodity', e.target.value)} placeholder="e.g. Auto Parts" />
             </F>
-            <F label="Weight (lbs)">
-              <input type="number" className="form-control" value={form.weight} onChange={e => set('weight', e.target.value)} placeholder="0" />
+            <F label="Weight (lbs)" name="weight" error={errors.weight}>
+              <input inputMode="numeric" className="form-control" value={form.weight} onChange={e => set('weight', e.target.value)} placeholder="0" />
             </F>
           </G>
 
@@ -205,20 +340,20 @@ function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers 
                   }))}
                 />
               </F>
-              <F label="Scheduled Time">
+              <F label="Scheduled Time" name="pickup.scheduledTime" error={errors['pickup.scheduledTime']}>
                 <DateTimePicker value={form['pickup.scheduledTime']} onChange={v => set('pickup.scheduledTime', v)} />
               </F>
             </G>
             <div style={{ marginTop: 10 }}>
               <G cols="1fr 72px 90px" gap={10} isMobile={isMobile}>
-                <F label="City">
-                  <input className="form-control" value={form['pickup.city']} onChange={e => set('pickup.city', e.target.value)} />
+                <F label="City" name="pickup.city" error={errors['pickup.city']} required>
+                  <input className="form-control" maxLength={80} value={form['pickup.city']} onChange={e => set('pickup.city', e.target.value)} />
                 </F>
-                <F label="State">
-                  <input className="form-control" value={form['pickup.state']} onChange={e => set('pickup.state', e.target.value)} maxLength={2} />
+                <F label="State" name="pickup.state" error={errors['pickup.state']} required>
+                  <input className="form-control" style={{ textTransform: 'uppercase' }} value={form['pickup.state']} onChange={e => set('pickup.state', e.target.value)} maxLength={2} />
                 </F>
-                <F label="ZIP">
-                  <input className="form-control" value={form['pickup.zip']} onChange={e => set('pickup.zip', e.target.value)} />
+                <F label="ZIP" name="pickup.zip" error={errors['pickup.zip']}>
+                  <input className="form-control" maxLength={10} value={form['pickup.zip']} onChange={e => set('pickup.zip', e.target.value)} />
                 </F>
               </G>
             </div>
@@ -244,20 +379,20 @@ function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers 
                   }))}
                 />
               </F>
-              <F label="Scheduled Time">
+              <F label="Scheduled Time" name="delivery.scheduledTime" error={errors['delivery.scheduledTime']}>
                 <DateTimePicker value={form['delivery.scheduledTime']} onChange={v => set('delivery.scheduledTime', v)} />
               </F>
             </G>
             <div style={{ marginTop: 10 }}>
               <G cols="1fr 72px 90px" gap={10} isMobile={isMobile}>
-                <F label="City">
-                  <input className="form-control" value={form['delivery.city']} onChange={e => set('delivery.city', e.target.value)} />
+                <F label="City" name="delivery.city" error={errors['delivery.city']} required>
+                  <input className="form-control" maxLength={80} value={form['delivery.city']} onChange={e => set('delivery.city', e.target.value)} />
                 </F>
-                <F label="State">
-                  <input className="form-control" value={form['delivery.state']} onChange={e => set('delivery.state', e.target.value)} maxLength={2} />
+                <F label="State" name="delivery.state" error={errors['delivery.state']} required>
+                  <input className="form-control" style={{ textTransform: 'uppercase' }} value={form['delivery.state']} onChange={e => set('delivery.state', e.target.value)} maxLength={2} />
                 </F>
-                <F label="ZIP">
-                  <input className="form-control" value={form['delivery.zip']} onChange={e => set('delivery.zip', e.target.value)} />
+                <F label="ZIP" name="delivery.zip" error={errors['delivery.zip']}>
+                  <input className="form-control" maxLength={10} value={form['delivery.zip']} onChange={e => set('delivery.zip', e.target.value)} />
                 </F>
               </G>
             </div>
@@ -265,8 +400,8 @@ function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers 
 
           {/* Miles */}
           <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 10, alignItems: isMobile ? 'stretch' : 'flex-end' }}>
-            <F label="Miles">
-              <input type="number" className="form-control" value={form.miles} onChange={e => { setMilesEdited(true); set('miles', e.target.value); }} placeholder="0" />
+            <F label="Miles" name="miles" error={errors.miles}>
+              <input inputMode="numeric" className="form-control" value={form.miles} onChange={e => { setMilesEdited(true); set('miles', e.target.value); }} placeholder="0" />
             </F>
             <button className="btn btn-secondary" onClick={() => { setMilesEdited(false); calculateMiles(false); }} disabled={calcMiles} style={{ flexShrink: 0, marginBottom: isMobile ? 0 : 2 }}>
               {calcMiles ? <div className="spinner" /> : <Navigation size={15} />}
@@ -274,8 +409,8 @@ function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers 
             </button>
           </div>
 
-          <F label="Notes">
-            <textarea className="form-control" rows={3} value={form.notes} onChange={e => set('notes', e.target.value)} />
+          <F label="Notes" name="notes" error={errors.notes}>
+            <textarea className="form-control" rows={3} maxLength={2000} value={form.notes} onChange={e => set('notes', e.target.value)} />
           </F>
         </div>
 
@@ -437,6 +572,8 @@ export default function Loads() {
           <Plus size={16} /> Add Load
         </button>
       </div>
+
+      <SetupChecklist lists={{ drivers, trucks, trailers, brokers }} />
 
       {/* Filters */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>

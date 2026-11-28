@@ -3,6 +3,7 @@ import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import TopographicBackground from './TopographicBackground';
 import { LogoMark, Wordmark } from './Brand';
 import { useAuth } from '../auth/AuthContext';
+import Tour from './Tour';
 import {
   LayoutDashboard, Package, Users, Truck, Container,
   Building2, BarChart3, Settings, ChevronLeft, ChevronRight,
@@ -126,6 +127,7 @@ export default function Layout() {
 
   return (
     <>
+      <Tour />
       <style>{`
         .sidebar-nav-link {
           transition: background-color .3s ease, color .3s ease !important;
@@ -286,6 +288,7 @@ export default function Layout() {
                       key={path}
                       to={path}
                       className={`sidebar-nav-link${active ? ' is-active' : ''}`}
+                      data-tour={`nav-${label.toLowerCase()}`}
                       style={S.navLink(active)}
                       title={collapsed ? label : undefined}
                     >
@@ -299,7 +302,7 @@ export default function Layout() {
           </nav>
 
           {/* Footer: account row with sign-out and collapse */}
-          <div style={{
+          <div data-tour="account" style={{
             margin: '0 12px', padding: collapsed ? '12px 0 14px' : '12px 4px 14px',
             borderTop: '1px solid rgba(216,188,134,0.12)',
             display: 'flex', flexDirection: collapsed ? 'column' : 'row',
@@ -357,6 +360,7 @@ export default function Layout() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <button
               onClick={() => setMobileMenuOpen(o => !o)}
+              data-tour="menu"
               aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
               style={{
                 background: 'transparent', border: 'none', cursor: 'pointer',
@@ -548,6 +552,7 @@ export default function Layout() {
                 <button
                   key="add"
                   className={`dock-fab${addOpen ? ' open' : ''}`}
+                  data-tour="dock-add"
                   onClick={() => setAddOpen(o => !o)}
                   aria-label={addOpen ? 'Close add menu' : 'Add new'}
                   aria-expanded={addOpen}
@@ -570,6 +575,7 @@ export default function Layout() {
                 key={path}
                 to={path}
                 className={`bottom-nav-link dock-link${active ? ' active' : ''}`}
+                data-tour={`dock-${path.slice(1)}`}
                 style={{
                   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3,
                   width: 60, height: 50, borderRadius: 14,

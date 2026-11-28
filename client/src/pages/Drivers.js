@@ -13,10 +13,10 @@ export default function Drivers() {
       api={driversApi}
       emptyIcon={<Users size={32} />}
       fields={[
-        { key: 'name', label: 'Full Name', placeholder: 'John Smith' },
-        { key: 'phone', label: 'Phone', placeholder: '555-000-0000' },
-        { key: 'email', label: 'Email', type: 'email', placeholder: 'driver@email.com' },
-        { key: 'licenseNumber', label: 'CDL Number', placeholder: 'CDL12345' },
+        { key: 'name', label: 'Full Name', placeholder: 'John Smith', required: true, maxLength: 100 },
+        { key: 'phone', label: 'Phone', type: 'tel', placeholder: '555-000-0000', checks: ['phone'] },
+        { key: 'email', label: 'Email', type: 'email', placeholder: 'driver@email.com', checks: ['email'] },
+        { key: 'licenseNumber', label: 'CDL Number', placeholder: 'CDL12345', upper: true, maxLength: 30 },
         { key: 'licenseExpiry', label: 'CDL Expiry', type: 'date' },
         { key: 'status', label: 'Status', type: 'select', options: ['Active', 'Inactive', 'On Load'] },
         { key: 'homeBase', label: 'Home Base', placeholder: 'Chicago, IL' },

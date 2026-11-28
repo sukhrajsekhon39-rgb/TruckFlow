@@ -9,7 +9,7 @@ module.exports = function crudRoutes(Model, { sort, label, uniqueField }) {
   const dupMessage = `Another ${label.toLowerCase()} already uses that ${uniqueField === 'unitNumber' ? 'unit number' : 'value'}.`;
 
   const fail = (res, err) => {
-    if (err?.code === 11000) return res.status(409).json({ error: dupMessage });
+    if (err?.code === 11000) return res.status(409).json({ error: dupMessage, field: uniqueField });
     if (err?.name === 'ValidationError' || err?.name === 'CastError') return res.status(400).json({ error: err.message });
     serverError(res, err);
   };

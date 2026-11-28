@@ -31,6 +31,7 @@ export const authApi = {
   forgot:         (email) => api.post('/auth/forgot', { email }),
   reset:          (token, password) => api.post('/auth/reset', { token, password }),
   updateMe:       (data) => api.patch('/auth/me', data),
+  setTour:        (done) => api.post('/auth/me/tour', { done }),
   changePassword: (currentPassword, newPassword) => api.post('/auth/password', { currentPassword, newPassword }),
   getCompany:     () => api.get('/auth/company'),
   updateCompany:  (data) => api.put('/auth/company', data),

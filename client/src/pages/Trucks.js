@@ -13,15 +13,15 @@ export default function Trucks() {
       api={trucksApi}
       emptyIcon={<Truck size={32} />}
       fields={[
-        { key: 'unitNumber', label: 'Unit #', placeholder: '101' },
-        { key: 'year', label: 'Year', type: 'number', placeholder: '2022' },
+        { key: 'unitNumber', label: 'Unit #', placeholder: '101', required: true, maxLength: 30 },
+        { key: 'year', label: 'Year', type: 'number', placeholder: '2022', checks: ['year'] },
         { key: 'make', label: 'Make', placeholder: 'Peterbilt' },
         { key: 'model', label: 'Model', placeholder: '389' },
-        { key: 'vin', label: 'VIN', placeholder: '1XKWP9EX...' },
-        { key: 'licensePlate', label: 'License Plate' },
-        { key: 'state', label: 'State', placeholder: 'IL' },
-        { key: 'mileage', label: 'Current Mileage', type: 'number' },
-        { key: 'nextServiceMiles', label: 'Next Service (miles)', type: 'number' },
+        { key: 'vin', label: 'VIN', placeholder: '1XKWP9EX...', checks: ['vin'], upper: true, maxLength: 17 },
+        { key: 'licensePlate', label: 'License Plate', upper: true, maxLength: 12 },
+        { key: 'state', label: 'State', placeholder: 'IL', checks: ['state'], upper: true, maxLength: 2 },
+        { key: 'mileage', label: 'Current Mileage', type: 'number', checks: ['wholeNumber'] },
+        { key: 'nextServiceMiles', label: 'Next Service (miles)', type: 'number', checks: ['wholeNumber'] },
         { key: 'status', label: 'Status', type: 'select', options: ['Active', 'In Shop', 'Out of Service'] },
         { key: 'insuranceExpiry', label: 'Insurance Expiry', type: 'date' },
         { key: 'registrationExpiry', label: 'Registration Expiry', type: 'date' },

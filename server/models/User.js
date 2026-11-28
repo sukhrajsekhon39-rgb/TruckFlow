@@ -10,6 +10,9 @@ const userSchema = new mongoose.Schema({
   // Bumped on password change / "sign out everywhere"; old sessions stop working.
   tokenVersion: { type: Number, default: 0 },
 
+  // When the first-run tour was finished or skipped (empty = show it)
+  tourCompletedAt: { type: Date },
+
   // Brute-force protection
   failedLogins: { type: Number, default: 0, select: false },
   lockUntil:    { type: Date, select: false },
@@ -22,7 +25,7 @@ const userSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 userSchema.methods.toSafeJSON = function () {
-  return { id: this._id, name: this.name, email: this.email, role: this.role, createdAt: this.createdAt };
+  return { id: this._id, name: this.name, email: this.email, role: this.role, createdAt: this.createdAt, tourDone: !!this.tourCompletedAt };
 };
 
 module.exports = mongoose.model('User', userSchema);
