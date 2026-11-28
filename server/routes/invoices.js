@@ -4,7 +4,7 @@ const PDFDocument = require('pdfkit');
 const Load = require('../models/Load');
 const Company = require('../models/Company');
 const { isId, serverError } = require('../utils/security');
-const { renderInvoice } = require('../utils/invoicePdf');
+const { renderInvoice, validTimeZone } = require('../utils/invoicePdf');
 
 router.post('/generate/:loadId', async (req, res) => {
   try {
@@ -26,7 +26,7 @@ router.post('/generate/:loadId', async (req, res) => {
     const doc = new PDFDocument({ size: 'LETTER', margin: 50, autoFirstPage: false });
     doc.pipe(res);
     doc.addPage({ size: 'LETTER', margin: 50 });
-    renderInvoice(doc, load, companyInfo);
+    renderInvoice(doc, load, companyInfo, validTimeZone(req.body?.timeZone));
 
     doc.end();
 

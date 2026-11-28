@@ -183,7 +183,7 @@ export default function LoadDetail() {
   const generateInvoice = async () => {
     setGeneratingInvoice(true);
     try {
-      await blobDownload(`/api/invoices/generate/${id}`, `invoice-${load.loadNumber}.pdf`, 'POST', {});
+      await blobDownload(`/api/invoices/generate/${id}`, `invoice-${load.loadNumber}.pdf`, 'POST', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       toast.success('Invoice downloaded!');
       setShowInvoiceModal(false);
       fetchLoad();

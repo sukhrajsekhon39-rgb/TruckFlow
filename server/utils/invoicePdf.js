@@ -22,8 +22,16 @@ const W = PAGE_W - M * 2;     // content width
 const FOOTER_H = 56;
 
 const money = n => `$${(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const fmtDate = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-const fmtDateTime = d => new Date(d).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+// Times are stored in UTC. They're shown in the time zone of the person making the invoice
+// (sent by their browser); otherwise the server's zone (UTC on Render) would shift them by hours.
+const fmtDate = (d, timeZone) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone });
+const fmtDateTime = (d, timeZone) => new Date(d).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone });
+
+// Only a real IANA zone name (e.g. "America/Vancouver") is accepted
+function validTimeZone(tz) {
+  if (typeof tz !== 'string' || !tz || tz.length > 64) return undefined;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); return tz; } catch { return undefined; }
+}
 
 // Small caps-style label: tiny, bold, letter-spaced
 function label(doc, text, x, y, opts = {}) {
@@ -46,7 +54,7 @@ function logoMark(doc, x, y, size = 34) {
   doc.restore();
 }
 
-function renderInvoice(doc, load, companyInfo = {}) {
+function renderInvoice(doc, load, companyInfo = {}, timeZone) {
   const ratePerMile = load.ratePerMile || (load.rate > 0 && load.miles > 0 ? load.rate / load.miles : 0);
 
   // ── HEADER BAND ─────────────────────────────────────────
@@ -72,7 +80,7 @@ function renderInvoice(doc, load, companyInfo = {}) {
   doc.font('Times-Roman').fontSize(26).fillColor(C.white)
     .text(load.loadNumber || '', RX, 52, { width: RW, align: 'right', lineBreak: false });
   doc.font('Helvetica').fontSize(8.5).fillColor(C.faint)
-    .text(`Issued ${fmtDate(new Date())}`, RX, 88, { width: RW, align: 'right', lineBreak: false });
+    .text(`Issued ${fmtDate(new Date(), timeZone)}`, RX, 88, { width: RW, align: 'right', lineBreak: false });
 
   // ── BILL TO / LOAD DETAILS ──────────────────────────────
   let y = HEADER_H + 34;
@@ -119,7 +127,7 @@ function renderInvoice(doc, load, companyInfo = {}) {
   const STOP_X = M + 22, STOP_W = W - 22;
   const stop = (kind, s, dotColor, isLast) => {
     const addr = [s?.address, s?.city, s?.state, s?.zip].filter(Boolean).join(', ') || '—';
-    const time = s?.scheduledTime ? fmtDateTime(s.scheduledTime) : null;
+    const time = s?.scheduledTime ? fmtDateTime(s.scheduledTime, timeZone) : null;
     const top = y;
     doc.circle(M + 5, top + 5, 3.5).fill(dotColor);
     label(doc, kind, STOP_X, top, { color: C.muted });
@@ -189,4 +197,4 @@ function renderInvoice(doc, load, companyInfo = {}) {
     .text('Questions? Contact us using the details above.', M, FY + 34, { width: W, align: 'center', lineBreak: false });
 }
 
-module.exports = { renderInvoice };
+module.exports = { renderInvoice, validTimeZone };
