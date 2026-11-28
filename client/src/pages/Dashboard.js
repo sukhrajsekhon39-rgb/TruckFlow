@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { analyticsApi } from '../utils/api';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { analyticsApi, loadsApi } from '../utils/api';
+import { useAuth } from '../auth/AuthContext';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import CountUp from '../components/CountUp';
-import { format, parse, startOfDay, startOfWeek, startOfMonth, addDays, addWeeks, addMonths } from 'date-fns';
+import { format, parse, startOfDay, startOfWeek, startOfMonth, addDays, addWeeks, addMonths, isSameDay } from 'date-fns';
 import DateTimePicker from '../components/DateTimePicker';
 import useDocumentTitle from '../utils/useDocumentTitle';
 
@@ -278,6 +279,79 @@ function WorkSummary({ isMobile }) {
   );
 }
 
+// ── Personal greeting ──
+// The headline uses the person's first name and the time of day; the line under it
+// is built from their own loads, so it says something true about today.
+
+function headline(now, name, isNew) {
+  const who = name ? `, ${name}` : '';
+  if (isNew) return `Welcome aboard${who}`;
+  const h = now.getHours(), day = now.getDay();
+  if (h < 5 || h >= 22) return `Working late${who}`;
+  if (h < 12) return day === 1 ? `Happy Monday${who}` : `Good morning${who}`;
+  if (h < 17) return day === 5 ? `Happy Friday${who}` : `Good afternoon${who}`;
+  return `Good evening${who}`;
+}
+
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+const money0 = n => `$${Math.round(n).toLocaleString('en-US')}`;
+
+// What's worth knowing right now, most useful first. Each item: [bold part, rest]
+function todayFacts(loads, now) {
+  const on = (l, side) => l[side]?.scheduledTime && isSameDay(new Date(l[side].scheduledTime), now);
+  const pickups = loads.filter(l => l.status === 'Pending' && on(l, 'pickup')).length;
+  const drops = loads.filter(l => ['Pending', 'In Transit'].includes(l.status) && on(l, 'delivery')).length;
+  const rolling = loads.filter(l => l.status === 'In Transit').length;
+  const owed = loads.filter(l => l.status === 'Invoiced').reduce((s, l) => s + (l.rate || 0), 0);
+  const facts = [];
+  if (rolling) facts.push([count(rolling, 'load', 'loads'), ' on the road']);
+  if (pickups) facts.push([count(pickups, 'pickup', 'pickups'), ' today']);
+  if (drops) facts.push([count(drops, 'delivery', 'deliveries'), ' due today']);
+  if (owed) facts.push([money0(owed), ' waiting on payment']);
+  return facts.slice(0, 3);
+}
+
+function Greeting({ isMobile }) {
+  const { user, company } = useAuth();
+  const location = useLocation();
+  const [loads, setLoads] = useState(null);
+  const now = new Date();
+  const firstName = (user?.name || '').trim().split(' ')[0];
+  // Just signed up, or the account is only a few minutes old
+  const isNew = !!location.state?.welcome || (user?.createdAt && now - new Date(user.createdAt) < 10 * 60 * 1000);
+
+  useEffect(() => {
+    loadsApi.getAll().then(res => setLoads(res.data)).catch(() => setLoads([]));
+  }, []);
+
+  let line = null;
+  if (loads) {
+    const facts = todayFacts(loads, now);
+    if (facts.length) {
+      line = facts.map(([b, rest], i) => (
+        <React.Fragment key={i}>
+          {i > 0 && <span className="greet-sep" aria-hidden="true">·</span>}
+          <strong>{b}</strong>{rest}
+        </React.Fragment>
+      ));
+    } else if (!loads.length) {
+      line = <>Let’s get {company?.name ? <strong>{company.name}</strong> : 'your company'} rolling. <Link to="/loads" className="greet-link">Add your first load →</Link></>;
+    } else {
+      line = <>Nothing scheduled for today. A good moment to catch up on paperwork.</>;
+    }
+  }
+
+  return (
+    <div style={{ marginBottom: 32, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="eyebrow">{format(now, 'EEEE, MMMM d, yyyy')}</div>
+      <h1 className="serif" style={{ fontSize: isMobile ? 42 : 56, lineHeight: 1 }}>
+        {headline(now, firstName, isNew)}<span style={{ fontStyle: 'italic', color: 'var(--accent)' }}>.</span>
+      </h1>
+      <p className="greet-line" aria-live="polite">{line}</p>
+    </div>
+  );
+}
+
 export default function Dashboard() {
   useDocumentTitle('Dashboard');
   const [analytics, setAnalytics] = useState(null);
@@ -293,20 +367,13 @@ export default function Dashboard() {
 
   if (loading) return <div className="page-loader"><div className="spinner" /></div>;
 
-  const now = new Date();
-  const greeting = now.getHours() < 12 ? 'Good morning' : now.getHours() < 17 ? 'Good afternoon' : 'Good evening';
   // Counts every delivered load, not just the most recent few
   const pendingInvoice = (analytics?.statusBreakdown || []).find(s => s._id === 'Delivered')?.count || 0;
 
   return (
     <div className="page-enter">
       {/* Header */}
-      <div style={{ marginBottom: 32, display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div className="eyebrow">{format(now, 'EEEE, MMMM d, yyyy')}</div>
-        <h1 className="serif" style={{ fontSize: isMobile ? 42 : 56, lineHeight: 1 }}>
-          {greeting}<span style={{ fontStyle: 'italic', color: 'var(--accent)' }}>.</span>
-        </h1>
-      </div>
+      <Greeting isMobile={isMobile} />
 
       {/* Alert */}
       {pendingInvoice > 0 && (

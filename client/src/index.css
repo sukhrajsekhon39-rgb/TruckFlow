@@ -1325,3 +1325,10 @@ button.setup-step:focus-visible { outline: none; border-color: var(--accent-bord
 @media (prefers-reduced-motion: reduce) {
   .tour-spot, .tour-card { transition: none; animation: none; }
 }
+
+/* ── Dashboard greeting ── */
+.greet-line { margin: 4px 0 0; font-size: 15.5px; line-height: 1.5; color: var(--text-secondary); min-height: 1.5em; animation: tourFade .4s ease both; }
+.greet-line strong { color: var(--text-primary); font-weight: 600; }
+.greet-sep { color: var(--accent); margin: 0 9px; }
+.greet-link { color: var(--accent); font-weight: 500; text-decoration: none; white-space: nowrap; }
+.greet-link:hover { text-decoration: underline; text-underline-offset: 3px; }
