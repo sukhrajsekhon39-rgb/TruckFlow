@@ -1,10 +1,22 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { Outlet, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import TopographicBackground from './TopographicBackground';
 import { LogoMark, Wordmark } from './Brand';
 import { useAuth } from '../auth/AuthContext';
 import Tour from './Tour';
 import Reminders from './Reminders';
+
+// Pages are downloaded when first opened. Once the app is idle, fetch the rest in the background
+// so moving between pages stays instant.
+function prefetchPages() {
+  const pages = [
+    () => import('../pages/Loads'), () => import('../pages/LoadDetail'), () => import('../pages/Calendar'),
+    () => import('../pages/Drivers'), () => import('../pages/Trucks'), () => import('../pages/Trailers'),
+    () => import('../pages/Brokers'), () => import('../pages/Settings'), () => import('../pages/Analytics'),
+  ];
+  const idle = window.requestIdleCallback || (cb => setTimeout(cb, 1500));
+  idle(() => pages.forEach(load => load().catch(() => {})));
+}
 import {
   LayoutDashboard, Package, Users, Truck, Container,
   Building2, BarChart3, Settings, ChevronLeft, ChevronRight, CalendarDays,
@@ -74,6 +86,7 @@ export default function Layout() {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  useEffect(() => { const t = setTimeout(prefetchPages, 2500); return () => clearTimeout(t); }, []);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -348,10 +361,14 @@ export default function Layout() {
             height: 56,
             borderRadius: 18,
             border: '1px solid transparent',
-            background: `linear-gradient(180deg,rgba(20,20,23,0.92),rgba(14,14,16,0.92)) padding-box, ${GILD_EDGE}`,
+            background: `linear-gradient(180deg,#141417,#0E0E10) padding-box, ${GILD_EDGE}`,
             boxShadow: GILD_DEPTH,
-            backdropFilter: 'blur(14px)',
-            WebkitBackdropFilter: 'blur(14px)',
+            // Solid, no backdrop blur: on iPhone Safari a blurred fixed bar jitters while the page scrolls.
+            // Its own layer keeps it steady.
+            transform: 'translate3d(0,0,0)',
+            WebkitBackfaceVisibility: 'hidden',
+            backfaceVisibility: 'hidden',
+            willChange: 'transform',
             padding: '0 4px 0 12px',
             alignItems: 'center', justifyContent: 'space-between',
           }}
@@ -466,7 +483,9 @@ export default function Layout() {
         }}>
           <TopographicBackground />
           <div key={location.pathname} className="main-content page-enter" style={{ flex: 1 }}>
-            <Outlet />
+            <Suspense fallback={<div className="page-loader is-delayed"><div className="spinner" /></div>}>
+              <Outlet />
+            </Suspense>
           </div>
         </main>
 
@@ -540,10 +559,14 @@ export default function Layout() {
             height: 66,
             borderRadius: 24,
             border: '1px solid transparent',
-            background: `linear-gradient(180deg,rgba(20,20,23,0.94),rgba(14,14,16,0.94)) padding-box, ${GILD_EDGE}`,
+            background: `linear-gradient(180deg,#141417,#0E0E10) padding-box, ${GILD_EDGE}`,
             boxShadow: GILD_DEPTH,
-            backdropFilter: 'blur(14px)',
-            WebkitBackdropFilter: 'blur(14px)',
+            // Solid, no backdrop blur: on iPhone Safari a blurred fixed bar jitters while the page scrolls.
+            // Its own layer keeps it steady.
+            transform: 'translate3d(0,0,0)',
+            WebkitBackfaceVisibility: 'hidden',
+            backfaceVisibility: 'hidden',
+            willChange: 'transform',
             padding: '0 6px',
             justifyContent: 'space-around',
             alignItems: 'center',

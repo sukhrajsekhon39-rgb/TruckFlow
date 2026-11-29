@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { analyticsApi, loadsApi } from '../utils/api';
+import { loadsApi } from '../utils/api';
+import { LOADS_CHANGED } from '../components/Reminders';
 import { useAuth } from '../auth/AuthContext';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import CountUp from '../components/CountUp';
@@ -78,25 +79,29 @@ function WorkSummary({ isMobile }) {
   const [anchor, setAnchor] = useState(() => new Date());
   const [from, setFrom] = useState(() => format(startOfMonth(new Date()), 'yyyy-MM-dd'));
   const [to, setTo] = useState(() => format(new Date(), 'yyyy-MM-dd'));
-  const [loads, setLoads] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [all, setAll] = useState(() => loadsApi.peek());
   const [error, setError] = useState(false);
 
   const range = rangeFor(mode, anchor, from, to);
   const startMs = range ? range.start.getTime() : 0;
   const endMs = range ? range.end.getTime() : 0;
 
+  // The shared loads list (already downloaded for the greeting and cards); periods are cut from it
+  // here, so switching week / month / custom is instant and costs no request
   useEffect(() => {
-    if (!range) { setLoads([]); setLoading(false); setError(false); return; }
-    let cancelled = false;
-    setLoading(true);
-    setError(false);
-    analyticsApi.getRange({ start: range.start.toISOString(), end: range.end.toISOString(), by: 'pickup' })
-      .then(res => { if (!cancelled) setLoads(res.data.loads || []); })
-      .catch(() => { if (!cancelled) setError(true); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [startMs, endMs]);
+    const get = () => loadsApi.list().then(l => { setAll(l); setError(false); }).catch(() => setError(true));
+    get();
+    window.addEventListener(LOADS_CHANGED, get);
+    return () => window.removeEventListener(LOADS_CHANGED, get);
+  }, []);
+  const loading = !all && !error;
+  const loads = useMemo(() => {
+    if (!all || !range) return [];
+    return all.filter(l => {
+      const d = new Date(l.pickup?.scheduledTime || l.createdAt); // no pickup time: the day it was added
+      return d >= startMs && d < endMs;
+    });
+  }, [all, startMs, endMs]); // eslint-disable-line
 
   const now = new Date();
   const isCurrent = mode === 'week'
@@ -315,7 +320,7 @@ function todayFacts(loads, now) {
 function Greeting({ isMobile }) {
   const { user, company } = useAuth();
   const location = useLocation();
-  const [loads, setLoads] = useState(null);
+  const [loads, setLoads] = useState(() => loadsApi.peek());
   const now = new Date();
   const firstName = (user?.name || '').trim().split(' ')[0];
   // Just signed up, or the account is only a few minutes old
@@ -355,21 +360,16 @@ function Greeting({ isMobile }) {
 
 export default function Dashboard() {
   useDocumentTitle('Dashboard');
-  const [analytics, setAnalytics] = useState(null);
-  const [loading, setLoading] = useState(true);
   const isMobile = useIsMobile();
-
+  // Delivered loads waiting for an invoice, from the shared loads list (no page-wide spinner:
+  // each part of the page fills in as soon as its data is there)
+  const [pendingInvoice, setPendingInvoice] = useState(0);
   useEffect(() => {
-    analyticsApi.getSummary()
-      .then(res => setAnalytics(res.data))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    const get = () => loadsApi.list().then(l => setPendingInvoice(l.filter(x => x.status === 'Delivered').length)).catch(() => {});
+    get();
+    window.addEventListener(LOADS_CHANGED, get);
+    return () => window.removeEventListener(LOADS_CHANGED, get);
   }, []);
-
-  if (loading) return <div className="page-loader"><div className="spinner" /></div>;
-
-  // Counts every delivered load, not just the most recent few
-  const pendingInvoice = (analytics?.statusBreakdown || []).find(s => s._id === 'Delivered')?.count || 0;
 
   return (
     <div className="page-enter">

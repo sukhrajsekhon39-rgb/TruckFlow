@@ -512,11 +512,14 @@ export default function Loads() {
   const location = useLocation();
   const isMobile = useIsMobile();
   const [params, setParams] = useSearchParams();
-  const [loads, setLoads] = useState(null);
+  const [loads, setLoads] = useState(() => loadsApi.peek());
   const [drivers, setDrivers] = useState([]);
   const [trucks, setTrucks] = useState([]);
   const [trailers, setTrailers] = useState([]);
   const [brokers, setBrokers] = useState([]);
+  // The setup reminder decides what's missing only once all four lists are in;
+  // before that it would briefly think everything is missing and flash
+  const [fleetReady, setFleetReady] = useState(false);
   const [showModal, setShowModal] = useState(false);
 
   // Filters live in the address, so Back and bookmarks keep them
@@ -546,10 +549,9 @@ export default function Loads() {
 
   useEffect(() => {
     fetchLoads();
-    driversApi.getAll().then(r => setDrivers(r.data)).catch(() => {});
-    trucksApi.getAll().then(r => setTrucks(r.data)).catch(() => {});
-    trailersApi.getAll().then(r => setTrailers(r.data)).catch(() => {});
-    brokersApi.getAll().then(r => setBrokers(r.data)).catch(() => {});
+    Promise.all([driversApi.getAll(), trucksApi.getAll(), trailersApi.getAll(), brokersApi.getAll()])
+      .then(([d, t, tr, b]) => { setDrivers(d.data); setTrucks(t.data); setTrailers(tr.data); setBrokers(b.data); setFleetReady(true); })
+      .catch(() => {});
     window.addEventListener(LOADS_CHANGED, fetchLoads);
     return () => window.removeEventListener(LOADS_CHANGED, fetchLoads);
   }, [fetchLoads]);
@@ -651,7 +653,7 @@ export default function Loads() {
         </button>
       </div>
 
-      <SetupChecklist lists={{ drivers, trucks, trailers, brokers }} compact={loads.length > 0} />
+      {fleetReady && <SetupChecklist lists={{ drivers, trucks, trailers, brokers }} compact={loads.length > 0} />}
 
       {/* Status tabs */}
       <div className="lf-tabs" role="tablist" aria-label="Status">

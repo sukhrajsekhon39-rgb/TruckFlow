@@ -75,8 +75,16 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 
 // Serve the React build in production
 const clientBuild = path.join(__dirname, '../client/build');
-app.use(express.static(clientBuild, { index: false }));
-app.get('*', (req, res) => res.sendFile(path.join(clientBuild, 'index.html')));
+// File names under /static contain a content hash, so browsers may keep them for a year;
+// index.html is always checked again so a new deploy shows up straight away
+app.use(express.static(clientBuild, {
+  index: false,
+  setHeaders: (res, file) => {
+    if (file.includes(path.sep + 'static' + path.sep)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    else res.setHeader('Cache-Control', 'no-cache');
+  },
+}));
+app.get('*', (req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(path.join(clientBuild, 'index.html')); });
 
 // Last-resort error handler: never leak internals in production
 // eslint-disable-next-line no-unused-vars

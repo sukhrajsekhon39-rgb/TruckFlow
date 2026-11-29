@@ -159,9 +159,9 @@ router.post('/reset', resetLimiter, async (req, res) => {
 // GET /api/auth/me
 router.get('/me', requireAuth, async (req, res) => {
   try {
-    const user = await User.findById(req.user._id);
+    // The sign-in check already loaded the user; only the company is left to read
     const company = await Company.findById(req.companyId).lean();
-    res.json({ user: user.toSafeJSON(), company: companyJSON(company) });
+    res.json({ user: User.hydrate(req.user).toSafeJSON(), company: companyJSON(company) });
   } catch (err) { serverError(res, err); }
 });
 

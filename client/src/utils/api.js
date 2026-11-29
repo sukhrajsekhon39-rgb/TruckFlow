@@ -43,18 +43,55 @@ export const authApi = {
 // and dropped as soon as a load changes or the account changes.
 const LOADS_TTL = 20 * 1000;
 let allLoads = null; // { at, promise }
-export const clearLoadsCache = () => { allLoads = null; };
+export const clearLoadsCache = () => { allLoads = null; bootFleet = null; if (window.__tfBoot) window.__tfBoot = null; };
+
+// Started at app start-up, alongside the sign-in check, so the dashboard's data is already on its way
+// when the page first draws (instead of waiting for the first paint to finish)
+let bootFleet = null;
+// Requests public/boot.js started before this script arrived (each can be taken once)
+const takeBoot = key => {
+  const b = window.__tfBoot;
+  const p = b && b[key];
+  if (p) b[key] = null;
+  return p || null;
+};
+export const takeBootMe = () => takeBoot('me');
+export const takeBootFleet = () => {
+  const early = takeBoot('fleet');
+  if (early) return early.then(([d, t, tr]) => [{ data: d }, { data: t }, { data: tr }]);
+  const p = bootFleet; bootFleet = null; return p;
+};
+export function prefetchForApp(pathname) {
+  if (!/^\/(dashboard|loads|calendar|drivers|trucks|trailers|brokers|analytics|settings)\b/.test(pathname)) return;
+  if (window.__tfBoot) return; // boot.js already started them
+  loadsApi.list().catch(() => {});
+  if (pathname.startsWith('/dashboard')) {
+    bootFleet = Promise.all([api.get('/drivers'), api.get('/trucks'), api.get('/trailers')]);
+    bootFleet.catch(() => {});
+  }
+}
 const changed = res => { allLoads = null; return res; };
 
 export const loadsApi = {
   getAll: (params) => api.get('/loads', { params }),
   list: ({ force = false } = {}) => {
     if (!force && allLoads && Date.now() - allLoads.at < LOADS_TTL) return allLoads.promise;
-    const promise = api.get('/loads').then(r => r.data);
+    const early = !force && !allLoads && takeBoot('loads');
+    if (early) {
+      // Use boot.js's copy; if it failed, ask again the normal way
+      const promise = early.catch(() => api.get('/loads').then(r => r.data));
+      promise.then(d => { if (allLoads?.promise === promise) allLoads.data = d; }).catch(() => {});
+      allLoads = { at: Date.now(), promise };
+      promise.catch(() => { if (allLoads?.promise === promise) allLoads = null; });
+      return promise;
+    }
+    const promise = api.get('/loads').then(r => { if (allLoads?.promise === promise) allLoads.data = r.data; return r.data; });
     allLoads = { at: Date.now(), promise };
     promise.catch(() => { if (allLoads?.promise === promise) allLoads = null; });
     return promise;
   },
+  // The shared list right now, if it's already downloaded (lets a page draw with it straight away)
+  peek: () => (allLoads && Date.now() - allLoads.at < LOADS_TTL ? allLoads.data || null : null),
   getById: (id) => api.get(`/loads/${id}`),
   create: (data) => api.post('/loads', data).then(changed),
   update: (id, data) => api.put(`/loads/${id}`, data).then(changed),

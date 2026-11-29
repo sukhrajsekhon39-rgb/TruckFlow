@@ -1,25 +1,29 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import Layout from './components/Layout';
 import ProtectedRoute, { GuestRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './auth/AuthContext';
 import ScrollToTop from './components/ScrollToTop';
-import Login from './pages/Login';
-import Signup from './pages/Signup';
-import ForgotPassword from './pages/ForgotPassword';
-import ResetPassword from './pages/ResetPassword';
-import Landing from './pages/Landing';
+const Login = lazy(() => import('./pages/Login'));
+const Signup = lazy(() => import('./pages/Signup'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword'));
+const Landing = lazy(() => import('./pages/Landing'));
 import Dashboard from './pages/Dashboard';
-import Loads from './pages/Loads';
-import Calendar from './pages/Calendar';
-import LoadDetail from './pages/LoadDetail';
-import Drivers, { DriverDetail } from './pages/Drivers';
-import Trucks, { TruckDetail } from './pages/Trucks';
-import Trailers, { TrailerDetail } from './pages/Trailers';
-import Brokers, { BrokerDetail } from './pages/Brokers';
-import Analytics from './pages/Analytics';
-import Settings from './pages/Settings';
+const Loads = lazy(() => import('./pages/Loads'));
+const Calendar = lazy(() => import('./pages/Calendar'));
+const LoadDetail = lazy(() => import('./pages/LoadDetail'));
+const Drivers = lazy(() => import('./pages/Drivers'));
+const DriverDetail = lazy(() => import('./pages/Drivers').then(m => ({ default: m.DriverDetail })));
+const Trucks = lazy(() => import('./pages/Trucks'));
+const TruckDetail = lazy(() => import('./pages/Trucks').then(m => ({ default: m.TruckDetail })));
+const Trailers = lazy(() => import('./pages/Trailers'));
+const TrailerDetail = lazy(() => import('./pages/Trailers').then(m => ({ default: m.TrailerDetail })));
+const Brokers = lazy(() => import('./pages/Brokers'));
+const BrokerDetail = lazy(() => import('./pages/Brokers').then(m => ({ default: m.BrokerDetail })));
+const Analytics = lazy(() => import('./pages/Analytics'));
+const Settings = lazy(() => import('./pages/Settings'));
 
 export default function App() {
   return (
@@ -42,6 +46,7 @@ export default function App() {
           error:   { iconTheme: { primary: '#E99595', secondary: '#0A0A0B' } },
         }}
       />
+      <Suspense fallback={<div className="page-loader is-delayed" style={{ minHeight: '100vh' }}><div className="spinner" /></div>}>
       <Routes>
         {/* Public */}
         <Route path="/" element={<Landing />} />
@@ -74,6 +79,7 @@ export default function App() {
 
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </Suspense>
       </AuthProvider>
     </BrowserRouter>
   );

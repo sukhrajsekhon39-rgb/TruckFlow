@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { authApi, setSessionEndedHandler, clearLoadsCache } from '../utils/api';
+import { authApi, setSessionEndedHandler, clearLoadsCache, prefetchForApp, takeBootMe } from '../utils/api';
 
 // Who is signed in, and to which company. The session itself is an httpOnly cookie
 // the page can't read, so we ask the server on load.
@@ -10,7 +10,11 @@ export function AuthProvider({ children }) {
 
   const refresh = useCallback(async () => {
     try {
-      const { data } = await authApi.me();
+      // boot.js may have asked already; otherwise ask now (and start the page's data alongside)
+      const early = takeBootMe();
+      const me = early ? early.catch(() => authApi.me().then(r => r.data)) : authApi.me().then(r => r.data);
+      prefetchForApp(window.location.pathname);
+      const data = await me;
       setState({ status: 'in', user: data.user, company: data.company });
     } catch {
       setState({ status: 'out', user: null, company: null });

@@ -76,7 +76,7 @@
 /* Header bar over the stack */
 .rem-bar {
   display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 14px; border-radius: 12px;
-  background: rgba(15,15,17,.92); border: 1px solid rgba(255,255,255,.08); backdrop-filter: blur(10px);
+  background: #0F0F11; border: 1px solid rgba(255,255,255,.08); /* solid: a blurred fixed bar jitters on iPhone */
   font-size: 12px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #C9AE7E;
 }
 .rem-bar strong { color: #F1EDE4; }

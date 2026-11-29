@@ -1,5 +1,5 @@
 /* ====== TruckFlow Global Styles — Obsidian & Champagne ====== */
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap');
+/* Fonts are linked in public/index.html so they start loading with the page */
 
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -1430,3 +1430,8 @@ th[style*="right"] .th-sort { flex-direction: row; }
 .setup-hint-x:hover { color: var(--text-primary); background: rgba(255,255,255,.06); }
 .lf-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--accent-border); background: var(--accent-dim); color: var(--text-primary); font: inherit; font-size: 13px; cursor: pointer; }
 .lf-chip:hover { border-color: var(--accent); }
+@keyframes calCardIn { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
+
+/* Loading spinners only appear if loading takes a noticeable moment, so quick loads don't flash one */
+.page-loader { animation: loaderLate 0.01s linear 0.3s backwards; }
+@keyframes loaderLate { from { visibility: hidden; } to { visibility: hidden; } }

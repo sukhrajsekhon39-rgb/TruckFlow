@@ -371,7 +371,7 @@ export default function LoadCalendar() {
     return VIEWS.some(([v]) => v === saved) ? saved : phone ? 'day' : 'week';
   });
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
-  const [loads, setLoads] = useState(null);
+  const [loads, setLoads] = useState(() => loadsApi.peek());
   const [error, setError] = useState(false);
   const [driver, setDriver] = useState('');
   const [hidden, setHidden] = useState(() => new Set());

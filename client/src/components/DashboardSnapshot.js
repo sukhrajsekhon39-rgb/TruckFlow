@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { addDays, addHours, differenceInCalendarDays, format, isSameDay, startOfDay } from 'date-fns';
 import { MapPin, Flag, ArrowRight, FileText, Hourglass, AlertTriangle, Contact, ShieldCheck, ClipboardCheck } from 'lucide-react';
-import { loadsApi, driversApi, trucksApi, trailersApi } from '../utils/api';
+import { loadsApi, driversApi, trucksApi, trailersApi, takeBootFleet } from '../utils/api';
 import { LOADS_CHANGED } from './Reminders';
 import './dashboard-snapshot.css';
 
@@ -175,8 +175,8 @@ export default function DashboardSnapshot({ isMobile }) {
 
   useEffect(() => {
     const load = () => Promise.all([
-      loadsApi.list(), driversApi.getAll(), trucksApi.getAll(), trailersApi.getAll(),
-    ]).then(([l, d, t, tr]) => setData({ loads: l, drivers: d.data, trucks: t.data, trailers: tr.data }))
+      loadsApi.list(), takeBootFleet() || Promise.all([driversApi.getAll(), trucksApi.getAll(), trailersApi.getAll()]),
+    ]).then(([l, [d, t, tr]]) => setData({ loads: l, drivers: d.data, trucks: t.data, trailers: tr.data }))
       .catch(() => setData({ loads: [], drivers: [], trucks: [], trailers: [] }));
     load();
     window.addEventListener(LOADS_CHANGED, load);
