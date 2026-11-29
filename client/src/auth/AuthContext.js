@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { authApi, setSessionEndedHandler } from '../utils/api';
+import { authApi, setSessionEndedHandler, clearLoadsCache } from '../utils/api';
 
 // Who is signed in, and to which company. The session itself is an httpOnly cookie
 // the page can't read, so we ask the server on load.
@@ -29,14 +29,15 @@ export function AuthProvider({ children }) {
 
   const value = useMemo(() => ({
     ...state,
-    signedIn: ({ user, company }) => setState({ status: 'in', user, company }),
+    signedIn: ({ user, company }) => { clearLoadsCache(); setState({ status: 'in', user, company }); },
     setUser: user => setState(s => ({ ...s, user: { ...s.user, ...user } })),
     setCompany: company => setState(s => ({ ...s, company: { ...s.company, ...company } })),
     signOut: async () => {
       try { await authApi.logout(); } catch {}
+      clearLoadsCache();
       setState({ status: 'out', user: null, company: null });
     },
-    signedOut: () => setState({ status: 'out', user: null, company: null }),
+    signedOut: () => { clearLoadsCache(); setState({ status: 'out', user: null, company: null }); },
     refresh,
   }), [state, refresh]);
 

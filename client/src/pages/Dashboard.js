@@ -4,6 +4,7 @@ import { analyticsApi, loadsApi } from '../utils/api';
 import { useAuth } from '../auth/AuthContext';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import CountUp from '../components/CountUp';
+import DashboardSnapshot from '../components/DashboardSnapshot';
 import { format, parse, startOfDay, startOfWeek, startOfMonth, addDays, addWeeks, addMonths, isSameDay } from 'date-fns';
 import DateTimePicker from '../components/DateTimePicker';
 import useDocumentTitle from '../utils/useDocumentTitle';
@@ -321,7 +322,7 @@ function Greeting({ isMobile }) {
   const isNew = !!location.state?.welcome || (user?.createdAt && now - new Date(user.createdAt) < 10 * 60 * 1000);
 
   useEffect(() => {
-    loadsApi.getAll().then(res => setLoads(res.data)).catch(() => setLoads([]));
+    loadsApi.list().then(setLoads).catch(() => setLoads([]));
   }, []);
 
   let line = null;
@@ -392,36 +393,8 @@ export default function Dashboard() {
       {/* Week / month / custom summary, filters and loads */}
       <WorkSummary isMobile={isMobile} />
 
-      {/* Status + top drivers (all time) */}
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 14 }}>
-        <div className="card">
-          <div style={{ marginBottom: 16, fontSize: 17, fontWeight: 600, letterSpacing: '-0.01em', lineHeight: 1.2 }}>Load Status</div>
-          {(analytics?.statusBreakdown || []).map(s => (
-            <div key={s._id} className="pill-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <StatusBadge status={s._id} />
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                <span style={{ fontWeight: 600, fontSize: 14 }}>{s.count}</span>
-                <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>${(s.revenue || 0).toLocaleString()}</span>
-              </div>
-            </div>
-          ))}
-          {!analytics?.statusBreakdown?.length && <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No data yet</p>}
-        </div>
-
-        <div className="card">
-          <div style={{ marginBottom: 16, fontSize: 17, fontWeight: 600, letterSpacing: '-0.01em', lineHeight: 1.2 }}>Top Drivers</div>
-          {(analytics?.topDrivers || []).slice(0, 4).map(d => (
-            <div key={d._id} className="pill-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{d.name}</div>
-                <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{d.loads} loads · {(d.miles || 0).toLocaleString()} mi</div>
-              </div>
-              <span style={{ color: 'var(--green)', fontWeight: 600, fontSize: 13, flexShrink: 0, marginLeft: 8 }}>${(d.revenue || 0).toLocaleString()}</span>
-            </div>
-          ))}
-          {!analytics?.topDrivers?.length && <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No data yet</p>}
-        </div>
-      </div>
+      {/* What's coming up, money waiting, and anything about to expire */}
+      <DashboardSnapshot isMobile={isMobile} />
     </div>
   );
 }

@@ -42,5 +42,6 @@ loadSchema.pre('save', function(next) {
 
 // Numbers only need to be unique within a company
 loadSchema.index({ company: 1, loadNumber: 1 }, { unique: true });
+loadSchema.index({ company: 1, createdAt: -1 }); // the loads list, newest first
 
 module.exports = mongoose.model('Load', loadSchema);

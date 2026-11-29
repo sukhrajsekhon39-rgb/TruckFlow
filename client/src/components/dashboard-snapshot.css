@@ -1,0 +1,83 @@
+/* ── Dashboard: Up next, Getting paid, Expiring soon ── */
+.snap-card { display: flex; flex-direction: column; min-width: 0; }
+.snap-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.snap-head h2, .snap-expiry h2 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-primary); }
+.snap-link { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: 13px; font-weight: 500; text-decoration: none; white-space: nowrap; }
+.snap-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.snap-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 18px 0 6px; color: var(--text-muted); font-size: 14px; }
+.snap-foot { margin-top: 10px; font-size: 12.5px; color: var(--text-muted); }
+
+/* Up next */
+.snap-agenda { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.snap-day { font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin: 8px 0 2px; }
+.snap-day:first-child { margin-top: 0; }
+.snap-event {
+  --c: var(--blue);
+  display: grid; grid-template-columns: 58px 28px minmax(0, 1fr); align-items: center; gap: 10px;
+  padding: 9px 10px; border-radius: var(--radius-sm); text-decoration: none; color: inherit;
+  border: 1px solid transparent; transition: background-color .2s ease, border-color .2s ease;
+}
+.snap-event.is-delivery { --c: var(--green); }
+.snap-event:hover { background: var(--bg-input); border-color: var(--border); }
+.snap-event:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.snap-time { font-family: 'Instrument Serif', serif; font-size: 22px; line-height: 1; color: var(--text-primary); white-space: nowrap; }
+.snap-time small { font-family: inherit; font-size: 12px; color: var(--text-muted); margin-left: 3px; text-transform: lowercase; }
+.snap-kind {
+  width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; color: var(--c);
+  background: color-mix(in srgb, var(--c) 12%, transparent); border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
+}
+.snap-event-text { min-width: 0; display: flex; flex-direction: column; }
+.snap-event-text strong { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snap-event-text small { font-size: 12.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snap-event-text .mono { color: var(--accent); }
+
+/* Getting paid */
+.snap-total { display: flex; align-items: baseline; gap: 8px; font-family: 'Instrument Serif', serif; font-size: 26px; line-height: 1; color: var(--text-primary); }
+.snap-total small { font-family: inherit; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--text-muted); font-family: 'Geist', system-ui, sans-serif; }
+.snap-money { display: flex; flex-direction: column; gap: 6px; }
+.snap-money-row {
+  --c: var(--accent);
+  display: flex; align-items: center; gap: 12px; padding: 11px 12px; border-radius: var(--radius-sm);
+  background: var(--bg-input); border: 1px solid var(--border); text-decoration: none; color: inherit;
+  transition: border-color .2s ease;
+}
+.snap-money-row:hover { border-color: color-mix(in srgb, var(--c) 45%, transparent); }
+.snap-money-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.snap-money-row.tone-blue { --c: var(--blue); }
+.snap-money-row.tone-red { --c: var(--red); }
+.snap-money-row.tone-muted { --c: var(--text-muted); }
+.snap-money-icon {
+  flex: none; width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: var(--c);
+  background: color-mix(in srgb, var(--c) 12%, transparent); border: 1px solid color-mix(in srgb, var(--c) 30%, transparent);
+}
+.snap-money-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.snap-money-text strong { font-size: 14px; font-weight: 600; }
+.snap-money-text small { font-size: 12.5px; color: var(--text-muted); }
+.snap-money-amt { font-family: 'Instrument Serif', serif; font-size: 22px; color: var(--c); }
+.snap-money-row.tone-muted .snap-money-amt { color: var(--text-muted); }
+.snap-overdue { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; }
+.snap-overdue a {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px;
+  padding: 8px 12px; font-size: 13px; color: var(--text-secondary); text-decoration: none; border-radius: 10px;
+}
+.snap-overdue a:hover { background: var(--bg-input); }
+.snap-overdue .mono { color: var(--accent); font-weight: 600; font-size: 12.5px; }
+.snap-overdue-who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.snap-overdue-late { font-size: 12px; font-weight: 600; color: var(--red); background: var(--red-dim); border: 1px solid var(--red-border); padding: 2px 8px; border-radius: 999px; }
+.snap-overdue strong { color: var(--text-primary); font-weight: 600; }
+
+/* Expiring soon: a slim strip, only when something is due */
+.snap-expiry { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 14px 18px; margin-bottom: 14px; }
+.snap-expiry h2 { font-size: 14px; white-space: nowrap; }
+.snap-expiry ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; flex: 1; }
+.snap-expiry a {
+  --c: var(--yellow);
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; font-size: 13px; text-decoration: none;
+  color: var(--text-secondary); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); background: color-mix(in srgb, var(--c) 8%, transparent);
+}
+.snap-expiry a svg { color: var(--c); flex: none; }
+.snap-expiry a strong { color: var(--text-primary); font-weight: 600; }
+.snap-expiry a em { font-style: normal; font-weight: 600; color: var(--c); }
+.snap-expiry a.is-close, .snap-expiry a.is-expired { --c: var(--red); }
+.snap-expiry a:hover { border-color: var(--c); }
+.snap-expiry .snap-foot { margin: 0; }

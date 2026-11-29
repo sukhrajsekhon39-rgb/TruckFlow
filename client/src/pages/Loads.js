@@ -7,6 +7,7 @@ import { format } from 'date-fns';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import DateTimePicker from '../components/DateTimePicker';
 import Select, { STATUS_DOTS } from '../components/Select';
+import { LOADS_CHANGED } from '../components/Reminders';
 import useDocumentTitle from '../utils/useDocumentTitle';
 import { rules, check, focusFirstError } from '../utils/validate';
 
@@ -226,6 +227,7 @@ function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers 
       };
       if (isEdit) { await loadsApi.update(load._id, payload); toast.success('Load updated!'); }
       else { await loadsApi.create(payload); toast.success('Load created!'); }
+      window.dispatchEvent(new Event(LOADS_CHANGED)); // reminders re-check the new times and status
       onSaved(); onClose();
     } catch (err) {
       const msg = err.response?.data?.error || 'Error saving load';
@@ -457,6 +459,13 @@ export default function Loads() {
       trailersApi.getAll().then(r => setTrailers(r.data)),
       brokersApi.getAll().then(r => setBrokers(r.data)),
     ]).finally(() => setLoading(false));
+  }, [fetchLoads]);
+
+  // A status changed from a reminder: refresh the list
+  useEffect(() => {
+    const refresh = () => { fetchLoads().catch(() => {}); };
+    window.addEventListener(LOADS_CHANGED, refresh);
+    return () => window.removeEventListener(LOADS_CHANGED, refresh);
   }, [fetchLoads]);
 
   // The phone's + menu links here with ?new=1: open the Add Load form, then tidy the URL

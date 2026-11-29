@@ -8,6 +8,7 @@ import {
 import { ChevronLeft, ChevronRight, MapPin, Flag, X, ArrowRight, ArrowDown, User, Truck, Building2 } from 'lucide-react';
 import { loadsApi } from '../utils/api';
 import Select from './Select';
+import { LOADS_CHANGED } from './Reminders';
 import './calendar.css';
 
 // Loads on a calendar, in the spirit of Teams/Outlook:
@@ -377,7 +378,10 @@ export default function LoadCalendar() {
   const [open, setOpen] = useState(null);
 
   useEffect(() => {
-    loadsApi.getAll().then(r => setLoads(r.data)).catch(() => setError(true));
+    const fetchAll = () => loadsApi.list().then(setLoads).catch(() => setError(true));
+    fetchAll();
+    window.addEventListener(LOADS_CHANGED, fetchAll); // a reminder changed a status
+    return () => window.removeEventListener(LOADS_CHANGED, fetchAll);
   }, []);
   useEffect(() => { try { localStorage.setItem(VIEW_KEY, view); } catch {} }, [view]);
 

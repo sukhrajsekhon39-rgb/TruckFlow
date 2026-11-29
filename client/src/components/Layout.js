@@ -4,6 +4,7 @@ import TopographicBackground from './TopographicBackground';
 import { LogoMark, Wordmark } from './Brand';
 import { useAuth } from '../auth/AuthContext';
 import Tour from './Tour';
+import Reminders from './Reminders';
 import {
   LayoutDashboard, Package, Users, Truck, Container,
   Building2, BarChart3, Settings, ChevronLeft, ChevronRight, CalendarDays,
@@ -129,6 +130,7 @@ export default function Layout() {
   return (
     <>
       <Tour />
+      <Reminders />
       <style>{`
         .sidebar-nav-link {
           transition: background-color .3s ease, color .3s ease !important;

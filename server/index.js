@@ -4,6 +4,7 @@ const mongoose = require('mongoose');
 const path = require('path');
 const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
+const compression = require('compression');
 const rateLimit = require('express-rate-limit');
 
 const requireAuth = require('./middleware/auth');
@@ -46,6 +47,8 @@ app.use(helmet({
   },
   crossOriginEmbedderPolicy: false,
 }));
+// Gzip text responses (JSON, HTML, JS, CSS): the loads list shrinks to about a tenth
+app.use(compression());
 app.use(cookieParser());
 app.use(express.json({ limit: '1mb' }));
 

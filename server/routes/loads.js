@@ -101,12 +101,16 @@ router.get('/', async (req, res) => {
       const rx = { $regex: escapeRegex(String(search).slice(0, 100)), $options: 'i' };
       query.$or = [{ loadNumber: rx }, { 'pickup.city': rx }, { 'delivery.city': rx }];
     }
+    // The list never shows attached documents (the load page does), so leave them out,
+    // and read plain objects: much less work than full Mongoose documents
     const loads = await Load.find(query)
+      .select('-documents')
       .populate('driver', 'name')
       .populate('truck', 'unitNumber')
       .populate('trailer', 'unitNumber')
-      .populate('broker', 'name')
-      .sort({ createdAt: -1 });
+      .populate('broker', 'name paymentTerms')
+      .sort({ createdAt: -1 })
+      .lean();
     res.json(loads);
   } catch (err) { fail(res, err); }
 });

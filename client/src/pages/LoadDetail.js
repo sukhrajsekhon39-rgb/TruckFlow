@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import api, { loadsApi } from '../utils/api';
+import api, { loadsApi, clearLoadsCache } from '../utils/api';
 import { useAuth } from '../auth/AuthContext';
 import { ArrowLeft, FileText, Upload, Trash2, Download, Receipt, CheckCircle, Eye } from 'lucide-react';
 import { format } from 'date-fns';
 import PdfViewerModal from '../components/PdfViewerModal';
+import { LOADS_CHANGED } from '../components/Reminders';
 import Select, { STATUS_DOTS } from '../components/Select';
 import useDocumentTitle from '../utils/useDocumentTitle';
 
@@ -131,6 +132,13 @@ export default function LoadDetail() {
 
   useEffect(() => { fetchLoad().finally(() => setLoading(false)); }, [id]);
 
+  // A status changed from a reminder while this page is open
+  useEffect(() => {
+    const refresh = () => { loadsApi.getById(id).then(r => setLoad(r.data)).catch(() => {}); };
+    window.addEventListener(LOADS_CHANGED, refresh);
+    return () => window.removeEventListener(LOADS_CHANGED, refresh);
+  }, [id]);
+
   const handleFileSelect = (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -186,6 +194,8 @@ export default function LoadDetail() {
       await blobDownload(`/api/invoices/generate/${id}`, `invoice-${load.loadNumber}.pdf`, 'POST', { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       toast.success('Invoice downloaded!');
       setShowInvoiceModal(false);
+      clearLoadsCache();
+      window.dispatchEvent(new Event(LOADS_CHANGED));
       fetchLoad();
     } catch (e) { toast.error(e.message || 'Failed to generate invoice'); }
     finally { setGeneratingInvoice(false); }
@@ -194,7 +204,7 @@ export default function LoadDetail() {
   const updateStatus = async (status) => {
     await loadsApi.update(id, { status });
     toast.success(`Status updated to ${status}`);
-    fetchLoad();
+    window.dispatchEvent(new Event(LOADS_CHANGED));
   };
 
   if (loading) return <div className="page-loader"><div className="spinner" /></div>;

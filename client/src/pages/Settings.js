@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Save, Building2, UserRound, KeyRound, MonitorSmartphone, AlertTriangle, Compass } from 'lucide-react';
+import { Save, Building2, UserRound, KeyRound, MonitorSmartphone, AlertTriangle, Compass, BellRing } from 'lucide-react';
 import { startTour } from '../components/Tour';
+import { remindersOffKey, REMINDERS_TOGGLED } from '../components/Reminders';
 import { authApi, apiError } from '../utils/api';
 import { useAuth } from '../auth/AuthContext';
 import { PasswordRules, passwordOk } from '../auth/AuthShell';
@@ -262,6 +263,31 @@ function DangerSection() {
   );
 }
 
+function RemindersSection() {
+  const { user } = useAuth();
+  const key = remindersOffKey(user?.id);
+  const [on, setOn] = useState(() => localStorage.getItem(key) !== '1');
+  const toggle = () => {
+    const next = !on;
+    setOn(next);
+    try { next ? localStorage.removeItem(key) : localStorage.setItem(key, '1'); } catch {}
+    window.dispatchEvent(new Event(REMINDERS_TOGGLED));
+  };
+  return (
+    <Section icon={BellRing} title="Status reminders" sub="A gentle nudge to mark a load In Transit after its pickup time, and Delivered after its delivery time. Saved on this device.">
+      <label className="switch-row">
+        <span>
+          <strong>Remind me to update load status</strong>
+          <small>Shows up a little after the scheduled time, with a one-click update.</small>
+        </span>
+        <button type="button" role="switch" aria-checked={on} className={`switch${on ? ' is-on' : ''}`} onClick={toggle}>
+          <span className="sr-only">Status reminders</span><i />
+        </button>
+      </label>
+    </Section>
+  );
+}
+
 function TourSection() {
   return (
     <Section icon={Compass} title="Tour" sub="A one-minute walk through where everything is in TruckFlow.">
@@ -283,6 +309,7 @@ export default function Settings() {
         <CompanySection />
         <ProfileSection />
         <PasswordSection />
+        <RemindersSection />
         <TourSection />
         <SessionsSection />
         <DangerSection />
