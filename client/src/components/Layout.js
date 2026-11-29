@@ -6,13 +6,14 @@ import { useAuth } from '../auth/AuthContext';
 import Tour from './Tour';
 import {
   LayoutDashboard, Package, Users, Truck, Container,
-  Building2, BarChart3, Settings, ChevronLeft, ChevronRight,
+  Building2, BarChart3, Settings, ChevronLeft, ChevronRight, CalendarDays,
   X, Menu, LogOut, Plus,
 } from 'lucide-react';
 
 const navItems = [
   { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { path: '/loads',     icon: Package,         label: 'Loads'     },
+  { path: '/calendar',  icon: CalendarDays,    label: 'Calendar'  },
   { path: '/drivers',   icon: Users,           label: 'Drivers'   },
   { path: '/trucks',    icon: Truck,           label: 'Trucks'    },
   { path: '/trailers',  icon: Container,       label: 'Trailers'  },
@@ -23,9 +24,9 @@ const navItems = [
 
 // Desktop sidebar groups
 const navGroups = [
-  { label: 'Operations', items: navItems.slice(0, 2) },
-  { label: 'Fleet',      items: navItems.slice(2, 6) },
-  { label: 'Insights',   items: navItems.slice(6) },
+  { label: 'Operations', items: navItems.slice(0, 3) },
+  { label: 'Fleet',      items: navItems.slice(3, 7) },
+  { label: 'Insights',   items: navItems.slice(7) },
 ];
 
 // Phone dock: two links, the gold + button, two links

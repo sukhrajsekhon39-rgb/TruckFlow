@@ -12,6 +12,7 @@ import ResetPassword from './pages/ResetPassword';
 import Landing from './pages/Landing';
 import Dashboard from './pages/Dashboard';
 import Loads from './pages/Loads';
+import Calendar from './pages/Calendar';
 import LoadDetail from './pages/LoadDetail';
 import Drivers from './pages/Drivers';
 import Trucks from './pages/Trucks';
@@ -58,6 +59,7 @@ export default function App() {
           <Route path="dashboard"  element={<Dashboard />} />
           <Route path="loads"      element={<Loads />} />
           <Route path="loads/:id"  element={<LoadDetail />} />
+          <Route path="calendar"   element={<Calendar />} />
           <Route path="drivers"    element={<Drivers />} />
           <Route path="trucks"     element={<Trucks />} />
           <Route path="trailers"   element={<Trailers />} />

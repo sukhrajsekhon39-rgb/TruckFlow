@@ -1,9 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { analyticsApi, loadsApi } from '../utils/api';
 import { useAuth } from '../auth/AuthContext';
-import { ChevronLeft, ChevronRight, LayoutGrid, CalendarDays } from 'lucide-react';
-import LoadCalendar from '../components/LoadCalendar';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import CountUp from '../components/CountUp';
 import { format, parse, startOfDay, startOfWeek, startOfMonth, addDays, addWeeks, addMonths, isSameDay } from 'date-fns';
 import DateTimePicker from '../components/DateTimePicker';
@@ -358,15 +357,6 @@ export default function Dashboard() {
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
   const isMobile = useIsMobile();
-  // Overview or Calendar: kept in the address (?view=calendar) and remembered for next time
-  const [params, setParams] = useSearchParams();
-  const tab = params.get('view') === 'calendar' || (!params.get('view') && localStorage.getItem('tf_dash_tab') === 'calendar') ? 'calendar' : 'overview';
-  const setTab = t => {
-    try { localStorage.setItem('tf_dash_tab', t); } catch {}
-    const next = new URLSearchParams(params);
-    if (t === 'calendar') next.set('view', 'calendar'); else next.delete('view');
-    setParams(next, { replace: true });
-  };
 
   useEffect(() => {
     analyticsApi.getSummary()
@@ -399,16 +389,6 @@ export default function Dashboard() {
         </div>
       )}
 
-      <div className="dash-tabs" role="tablist" aria-label="Dashboard view">
-        <button type="button" role="tab" aria-selected={tab === 'overview'} className={tab === 'overview' ? 'is-on' : ''} onClick={() => setTab('overview')}>
-          <LayoutGrid size={15} /> Overview
-        </button>
-        <button type="button" role="tab" aria-selected={tab === 'calendar'} className={tab === 'calendar' ? 'is-on' : ''} onClick={() => setTab('calendar')}>
-          <CalendarDays size={15} /> Calendar
-        </button>
-      </div>
-
-      {tab === 'calendar' ? <LoadCalendar /> : <>
       {/* Week / month / custom summary, filters and loads */}
       <WorkSummary isMobile={isMobile} />
 
@@ -442,7 +422,6 @@ export default function Dashboard() {
           {!analytics?.topDrivers?.length && <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>No data yet</p>}
         </div>
       </div>
-      </>}
     </div>
   );
 }
