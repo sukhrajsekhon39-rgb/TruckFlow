@@ -6,7 +6,8 @@ import {
   isSameDay, isSameMonth, differenceInCalendarDays,
 } from 'date-fns';
 import { ChevronLeft, ChevronRight, MapPin, Flag, X, ArrowRight, ArrowDown, User, Truck, Building2 } from 'lucide-react';
-import { loadsApi } from '../utils/api';
+import { loadsApi, driversApi, trucksApi } from '../utils/api';
+import TimelineView from './TimelineView';
 import Select from './Select';
 import { LOADS_CHANGED } from './Reminders';
 import './calendar.css';
@@ -22,7 +23,8 @@ const HOUR = 48;                  // px per hour in the time grid
 const APPT_MIN = 60;              // a load with only one time is drawn an hour long
 const MONTH_ROWS = 3;             // trip rows per week in month view before "+N more"
 const STATUSES = ['Pending', 'In Transit', 'Delivered', 'Invoiced', 'Paid'];
-const VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month']];
+const VIEWS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['timeline', 'Timeline']];
+const GROUP_KEY = 'tf_cal_group';
 const VIEW_KEY = 'tf_cal_view';
 
 const sCls = s => `cal-s-${String(s || 'pending').toLowerCase().replace(/\s+/g, '')}`;
@@ -376,6 +378,16 @@ export default function LoadCalendar() {
   const [driver, setDriver] = useState('');
   const [hidden, setHidden] = useState(() => new Set());
   const [open, setOpen] = useState(null);
+  // Timeline: rows by driver or by truck, and the full lists (so free drivers and trucks show too)
+  const [groupBy, setGroupBy] = useState(() => (localStorage.getItem(GROUP_KEY) === 'truck' ? 'truck' : 'driver'));
+  const [people, setPeople] = useState({ driver: null, truck: null });
+  useEffect(() => { try { localStorage.setItem(GROUP_KEY, groupBy); } catch {} }, [groupBy]);
+  useEffect(() => {
+    if (view !== 'timeline' || people[groupBy]) return;
+    (groupBy === 'truck' ? trucksApi : driversApi).getAll()
+      .then(r => setPeople(p => ({ ...p, [groupBy]: r.data })))
+      .catch(() => setPeople(p => ({ ...p, [groupBy]: [] })));
+  }, [view, groupBy, people]);
 
   useEffect(() => {
     const fetchAll = () => loadsApi.list().then(setLoads).catch(() => setError(true));
@@ -409,23 +421,24 @@ export default function LoadCalendar() {
   const rangeEnd = view === 'month' ? addDays(endOfMonth(anchor), 1) : addDays(days[days.length - 1], 1);
   const inRange = trips.filter(t => t.start < rangeEnd && t.end >= rangeStart);
 
+  const weekish = view === 'week' || view === 'timeline';
   const title = view === 'day'
     ? format(anchor, 'EEEE, MMMM d, yyyy')
-    : view === 'week'
+    : weekish
       ? (isSameMonth(days[0], days[6])
         ? `${format(days[0], 'MMMM d')} – ${format(days[6], 'd, yyyy')}`
         : `${format(days[0], 'MMM d')} – ${format(days[6], 'MMM d, yyyy')}`)
       : format(anchor, 'MMMM yyyy');
 
-  const step = dir => setAnchor(a => view === 'day' ? addDays(a, dir) : view === 'week' ? addWeeks(a, dir) : addMonths(a, dir));
+  const step = dir => setAnchor(a => view === 'day' ? addDays(a, dir) : weekish ? addWeeks(a, dir) : addMonths(a, dir));
   const isToday = view === 'day' ? isSameDay(anchor, now)
-    : view === 'week' ? isSameDay(startOfWeek(anchor, WEEK), startOfWeek(now, WEEK)) : isSameMonth(anchor, now);
+    : weekish ? isSameDay(startOfWeek(anchor, WEEK), startOfWeek(now, WEEK)) : isSameMonth(anchor, now);
   const pickDay = d => { setAnchor(startOfDay(d)); setView('day'); };
   const onOpen = useCallback((t, rect) => setOpen({ t, rect }), []);
   const close = useCallback(() => setOpen(null), []);
   const toggle = s => setHidden(h => { const n = new Set(h); n.has(s) ? n.delete(s) : n.add(s); return n; });
 
-  // Keyboard: ← → to move, T for today, D / W / M to switch view (when not typing)
+  // Keyboard: ← → to move, T for today, D / W / M / L (timeline) to switch view (when not typing)
   useEffect(() => {
     const onKey = e => {
       if (e.target.closest('input, textarea, [contenteditable], .sel-pop, .cal-card') || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -435,6 +448,7 @@ export default function LoadCalendar() {
       else if (e.key === 'd') setView('day');
       else if (e.key === 'w') setView('week');
       else if (e.key === 'm') setView('month');
+      else if (e.key === 'l') setView('timeline');
       else return;
       e.preventDefault();
     };
@@ -486,6 +500,10 @@ export default function LoadCalendar() {
         <div className="cal-state">Couldn’t load your calendar. Refresh to try again.</div>
       ) : !loads ? (
         <div className="cal-state"><div className="spinner" /></div>
+      ) : view === 'timeline' ? (
+        people[groupBy]
+          ? <TimelineView days={days} trips={trips} now={now} onOpen={onOpen} groupBy={groupBy} onGroupBy={setGroupBy} people={people[groupBy]} />
+          : <div className="cal-state"><div className="spinner" /></div>
       ) : view === 'month' ? (
         <MonthGrid anchor={anchor} trips={trips} now={now} onOpen={onOpen} onPickDay={pickDay} />
       ) : (
