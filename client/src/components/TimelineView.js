@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { addDays, format, isSameDay } from 'date-fns';
 import { AlertTriangle, Plus, Sparkles } from 'lucide-react';
 import './timeline.css';
+import { totalOf } from '../utils/loadMeta';
 
 // Timeline: one row per driver (or truck) across the week, each trip a bar from pickup to delivery.
 // Shows idle gaps, double-bookings, how much of the week each was on the road, and who's free next.
@@ -99,7 +100,7 @@ export default function TimelineView({ days, trips, now, onOpen, groupBy, people
       const loadsInWeek = items.filter(it => it.start >= rs);
       out.push({
         ...row, isNone, items, lanes: Math.max(1, laneEnds.length), clashes, gaps,
-        util: busy / span, revenue: loadsInWeek.reduce((s, it) => s + (it.t.load.rate || 0), 0), count: items.length,
+        util: busy / span, revenue: loadsInWeek.reduce((s, it) => s + totalOf(it.t.load), 0), count: items.length,
         freeAt: current ? new Date(current.end) : null,
         freeWhere: current ? cityOnly(current.t.load.delivery) : null,
         truckNote: groupBy === 'truck'

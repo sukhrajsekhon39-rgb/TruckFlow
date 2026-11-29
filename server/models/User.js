@@ -21,11 +21,19 @@ const userSchema = new mongoose.Schema({
   resetTokenHash:    { type: String, select: false },
   resetTokenExpires: { type: Date, select: false },
 
+  // Email verification (accounts made before this existed have no value and count as verified)
+  emailVerified:      { type: Boolean },
+  verifyTokenHash:    { type: String, select: false },
+  verifyTokenExpires: { type: Date, select: false },
+
   lastLoginAt: Date,
 }, { timestamps: true });
 
 userSchema.methods.toSafeJSON = function () {
-  return { id: this._id, name: this.name, email: this.email, role: this.role, createdAt: this.createdAt, tourDone: !!this.tourCompletedAt };
+  return {
+    id: this._id, name: this.name, email: this.email, role: this.role, createdAt: this.createdAt,
+    tourDone: !!this.tourCompletedAt, emailVerified: this.emailVerified !== false,
+  };
 };
 
 module.exports = mongoose.model('User', userSchema);

@@ -5,6 +5,27 @@ import { LogoMark, Wordmark } from './Brand';
 import { useAuth } from '../auth/AuthContext';
 import Tour from './Tour';
 import Reminders from './Reminders';
+import toast from 'react-hot-toast';
+import { authApi, apiError } from '../utils/api';
+
+// Until the email is confirmed: a quiet reminder with a resend button (hidden for this session once dismissed)
+function VerifyBanner() {
+  const { user } = useAuth();
+  const [hidden, setHidden] = useState(() => sessionStorage.getItem('tf_verify_hidden') === '1');
+  const [sent, setSent] = useState(false);
+  if (!user || user.emailVerified !== false || hidden) return null;
+  const resend = async () => {
+    try { await authApi.resendVerify(); setSent(true); toast.success(`A new link is on its way to ${user.email}`); }
+    catch (err) { toast.error(apiError(err)); }
+  };
+  return (
+    <div className="verify-banner" role="status">
+      <span>Confirm your email so password resets, invoices and invites reach you. We sent a link to <strong>{user.email}</strong>.</span>
+      <button type="button" className="btn btn-secondary btn-sm" onClick={resend} disabled={sent}>{sent ? 'Sent' : 'Resend link'}</button>
+      <button type="button" className="verify-x" onClick={() => { setHidden(true); sessionStorage.setItem('tf_verify_hidden', '1'); }} aria-label="Hide for now">✕</button>
+    </div>
+  );
+}
 
 // Pages are downloaded when first opened. Once the app is idle, fetch the rest in the background
 // so moving between pages stays instant.
@@ -483,6 +504,7 @@ export default function Layout() {
         }}>
           <TopographicBackground />
           <div key={location.pathname} className="main-content page-enter" style={{ flex: 1 }}>
+            <VerifyBanner />
             <Suspense fallback={<div className="page-loader is-delayed"><div className="spinner" /></div>}>
               <Outlet />
             </Suspense>

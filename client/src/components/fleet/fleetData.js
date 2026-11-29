@@ -1,6 +1,7 @@
 import React from 'react';
 import { addDays, differenceInCalendarDays, format, startOfDay } from 'date-fns';
 import { AlertTriangle } from 'lucide-react';
+import { totalOf } from '../../utils/loadMeta';
 
 // Numbers for a driver, truck, trailer or broker, worked out from the company's loads.
 
@@ -35,16 +36,21 @@ export function statsFor(loads, loadKey, id, now = new Date()) {
     loads: sorted,
     count: mine.length,
     count30: recent.length,
-    revenue: sum(mine, l => l.rate),
-    revenue30: sum(recent, l => l.rate),
+    revenue: sum(mine, l => totalOf(l)),
+    revenue30: sum(recent, l => totalOf(l)),
     miles,
     miles30: sum(recent, l => l.miles),
     rpm: miles ? milesRevenue / miles : null,
     last: sorted[0] ? new Date(whenOf(sorted[0])) : null,
     current,
-    unpaid: sum(unpaid, l => l.rate),
+    unpaid: sum(unpaid, l => totalOf(l)),
     unpaidCount: unpaid.length,
-    overdue: sum(overdue, l => l.rate),
+    overdue: sum(overdue, l => totalOf(l)),
+    daysToPay: (() => {
+      const paid = mine.filter(l => l.paidAt && l.invoiceDate);
+      return paid.length ? Math.round(paid.reduce((s2, l) => s2 + (new Date(l.paidAt) - new Date(l.invoiceDate)) / 864e5, 0) / paid.length) : null;
+    })(),
+    paidCount: mine.filter(l => l.paidAt && l.invoiceDate).length,
     overdueCount: overdue.length,
   };
 }

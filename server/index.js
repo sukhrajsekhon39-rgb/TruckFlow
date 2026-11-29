@@ -102,6 +102,7 @@ mongoose.connect(MONGO_URI)
   .then(async () => {
     console.log('✅ MongoDB connected');
     await dropLegacyIndexes();
+    await backfillLoads();
   })
   .catch(err => console.error('MongoDB error:', err));
 
@@ -118,6 +119,23 @@ async function dropLegacyIndexes() {
       if (err.codeName !== 'NamespaceNotFound') console.warn(`Index check for ${model}:`, err.message);
     }
   }
+}
+
+// Loads made before trip stages and extra charges existed: give them a stage and a stored total
+async function backfillLoads() {
+  try {
+    const Load = mongoose.model('Load');
+    const a = await Load.updateMany({ total: { $exists: false } }, [{ $set: { total: { $add: [{ $ifNull: ['$rate', 0] }, { $sum: { $ifNull: ['$extras.amount', []] } }] } } }]);
+    const b = await Load.updateMany({ stage: { $exists: false } }, [{ $set: { stage: { $switch: {
+      branches: [
+        { case: { $eq: ['$status', 'Pending'] }, then: 'Booked' },
+        { case: { $eq: ['$status', 'In Transit'] }, then: 'En route' },
+      ],
+      default: 'Delivered',
+    } } } }]);
+    const n = (a.modifiedCount || 0) + (b.modifiedCount || 0);
+    if (n) console.log(`Updated ${n} older loads for stages and totals`);
+  } catch (err) { console.warn('Load backfill skipped:', err.message); }
 }
 
 const PORT = process.env.PORT || 5000;

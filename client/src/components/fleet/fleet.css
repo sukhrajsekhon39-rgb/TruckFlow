@@ -90,3 +90,4 @@
 .fl-renew { display: inline-flex; flex-direction: column; gap: 4px; }
 .fl-renew > span { display: inline-flex; align-items: center; gap: 6px; }
 .fl-renew small { font-size: 11.5px; color: var(--text-muted); min-width: 72px; }
+.fl-late { color: var(--red); font-weight: 600; }

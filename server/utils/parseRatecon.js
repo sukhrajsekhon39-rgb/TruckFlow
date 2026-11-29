@@ -7,10 +7,16 @@ function clean(str) {
 }
 
 function findMoney(text, ...keywords) {
+  const num = s => parseFloat(s.replace(/,/g, ''));
+  // 1. A keyword followed by a dollar amount on the same line ("Total Rate: $2,850.00")
   for (const kw of keywords) {
-    const re = new RegExp(kw + '[^\\d$]*\\$?([\\d,]+(?:\\.\\d{1,2})?)', 'i');
-    const m = text.match(re);
-    if (m) return parseFloat(m[1].replace(/,/g, ''));
+    const m = text.match(new RegExp(kw + '[^\\n$]{0,40}\\$\\s*([\\d,]+(?:\\.\\d{1,2})?)', 'i'));
+    if (m) return num(m[1]);
+  }
+  // 2. A keyword followed by a plain number that isn't miles or weight ("Rate 2850")
+  for (const kw of keywords) {
+    const m = text.match(new RegExp(kw + '[^\\n\\d]{0,30}([\\d,]+(?:\\.\\d{1,2})?)(?!\\s*(?:mi|miles|lbs?|pounds|kg))', 'i'));
+    if (m && !/miles?|weight|lbs/i.test(m[0])) return num(m[1]);
   }
   // Fallback: find largest dollar amount in text (likely the rate)
   const all = [...text.matchAll(/\$\s*([\d,]+(?:\.\d{1,2})?)/g)];
@@ -71,8 +77,8 @@ function parseAddress(block) {
   // Try to find state + zip on last line
   let address = '', city = '', state = '', zip = '';
 
-  // Look for "City, ST 12345" or "City ST 12345" pattern
-  const cityStateZip = block.match(/([A-Za-z\s]+),?\s+([A-Z]{2})\s+(\d{5}(?:-\d{4})?)/);
+  // Look for "City, ST 12345" (or a Canadian "City, BC V3S 1A1"), all on one line
+  const cityStateZip = block.match(/(?:^|\n)[ \t]*([A-Za-z][A-Za-z .'-]*?),?[ \t]+([A-Z]{2})[ \t]+(\d{5}(?:-\d{4})?|[A-Z]\d[A-Z][ \t]?\d[A-Z]\d)/);
   if (cityStateZip) {
     city = clean(cityStateZip[1]);
     state = cityStateZip[2];
@@ -91,33 +97,65 @@ function parseAddress(block) {
   return { address: clean(address), city: clean(city), state: state.toUpperCase(), zip };
 }
 
+const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+const pad = n => String(n).padStart(2, '0');
+
+// A date as YYYY-MM-DD (no time zone: the browser places it in the user's own time zone)
+function toYmd(raw) {
+  let m = raw.match(/^([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})$/);
+  if (m && MONTHS[m[1].toLowerCase()]) return `${m[3]}-${pad(MONTHS[m[1].toLowerCase()])}-${pad(m[2])}`;
+  m = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})$/); // US style: month/day/year
+  if (m) {
+    const y = m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+    if (Number(m[1]) >= 1 && Number(m[1]) <= 12 && Number(m[2]) >= 1 && Number(m[2]) <= 31 && y >= 2020) return `${y}-${pad(m[1])}-${pad(m[2])}`;
+  }
+  return null;
+}
+
+// An appointment time right after the date ("08:00", "8:30 AM", "1400")
+function timeAfter(text) {
+  const m = text.match(/^[^\n]{0,40}?\b(\d{1,2}):(\d{2})\s*(am|pm)?/i) || text.match(/^[^\n]{0,40}?\b([01]\d|2[0-3])([0-5]\d)\s*(?:hrs|h)\b/i);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = Number(m[2]);
+  const ap = (m[3] || '').toLowerCase();
+  if (ap === 'pm' && h < 12) h += 12;
+  if (ap === 'am' && h === 12) h = 0;
+  return h <= 23 && min <= 59 ? `${pad(h)}:${pad(min)}` : null;
+}
+
+const DATE_RE = '((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2},?\\s+\\d{4}|\\d{1,2}[\\/-]\\d{1,2}[\\/-]\\d{2,4}|\\d{4}-\\d{2}-\\d{2})';
+
+// { date: 'YYYY-MM-DD', time: 'HH:mm' | null } near one of the keywords
 function findDate(text, ...keywords) {
   for (const kw of keywords) {
-    // Look for keyword followed by date patterns
-    const re = new RegExp(kw + '[^\\n]{0,30}?(' +
-      '(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?\\s+\\d{1,2},?\\s+\\d{4}' +
-      '|\\d{1,2}[\\/-]\\d{1,2}[\\/-]\\d{2,4}' +
-      '|\\d{4}-\\d{2}-\\d{2}' +
-      ')', 'i');
-    const m = text.match(re);
+    const re = new RegExp(kw + '[^\\n]{0,30}?' + DATE_RE, 'i');
+    const m = re.exec(text);
     if (m) {
-      const d = new Date(m[1]);
-      if (!isNaN(d)) return d.toISOString();
+      const date = toYmd(m[1]);
+      if (date) return { date, time: timeAfter(text.slice(m.index + m[0].length, m.index + m[0].length + 60)) };
     }
   }
-  // Try to find any date near the keyword in surrounding lines
   for (const kw of keywords) {
     const kwIdx = text.toLowerCase().indexOf(kw.toLowerCase());
     if (kwIdx === -1) continue;
     const snippet = text.substring(kwIdx, kwIdx + 200);
-    const dateRe = /(\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4})/;
-    const m = snippet.match(dateRe);
+    const m = new RegExp(DATE_RE, 'i').exec(snippet);
     if (m) {
-      const d = new Date(m[1]);
-      if (!isNaN(d) && d.getFullYear() >= 2020) return d.toISOString();
+      const date = toYmd(m[1]);
+      if (date) return { date, time: timeAfter(snippet.slice(m.index + m[0].length, m.index + m[0].length + 60)) };
     }
   }
   return null;
+}
+
+// The broker's own load / order number
+function findRef(text) {
+  const m = text.match(/(?:load|order|pro|confirmation|reference|ref|shipment)\s*(?:#|no\.?|number|id)\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-]{3,24})/i)
+    || text.match(/(?:load|order)\s*[:\-]\s*([A-Z0-9][A-Z0-9\-]{3,24})/i);
+  return m ? m[1] : null;
 }
 
 // Find address block near a keyword
@@ -145,8 +183,10 @@ function findBroker(text) {
       if (val.length > 2 && val.length < 60) return val;
     }
   }
-  // First non-empty line is often the broker company name
-  const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 3 && l.length < 60);
+  // Otherwise the broker's name is usually one of the first lines, after the document's heading
+  const heading = /(rate|load|carrier|freight)\s*(confirmation|agreement|tender|sheet)|^confirmation$|^page\s*\d|^date\b|^invoice\b|^bill of lading/i;
+  const lines = text.split('\n').map(l => l.trim())
+    .filter(l => l.length > 3 && l.length < 60 && !heading.test(l) && /[a-z]/i.test(l) && !/\d{3}.*\d{4}|@|^mc\b|^dot\b/i.test(l));
   return lines[0] || null;
 }
 
@@ -178,14 +218,21 @@ async function parseRatecon(buffer) {
   let text = '';
 
   try {
-    const data = await pdfParse(buffer);
-    text = data.text;
-  } catch (e) {
-    throw new Error('Could not read PDF: ' + e.message);
+    text = (await pdfParse(buffer)).text;
+  } catch (first) {
+    // The bundled PDF reader is old and rejects some valid PDFs (e.g. "bad XRef entry").
+    // Re-save the file with pdf-lib, which writes a clean, classic layout, and read that.
+    try {
+      const { PDFDocument } = require('pdf-lib');
+      const doc = await PDFDocument.load(buffer, { ignoreEncryption: true });
+      const clean = Buffer.from(await doc.save({ useObjectStreams: false }));
+      text = (await pdfParse(clean)).text;
+    } catch (e) {
+      throw new Error('Could not read PDF: ' + first.message);
+    }
   }
 
-  console.log('[Ratecon] Extracted text length:', text.length);
-  console.log('[Ratecon] First 500 chars:\n', text.substring(0, 500));
+  // (No logging: a rate confirmation holds the customer's business details)
 
   // ── Extract fields ──
   const rate = findMoney(text, 'total', 'rate', 'amount', 'pay', 'linehaul', 'line haul', 'flat rate');
@@ -196,6 +243,7 @@ async function parseRatecon(buffer) {
   const brokerMC = findMC(text);
   const brokerPhone = findPhone(text, 'contact', 'phone', 'call', 'broker', 'dispatch');
   const brokerEmail = findEmail(text);
+  const reference = findRef(text);
 
   // Pickup
   const pickupBlock = findAddressBlock(text, 'pickup', 'origin', 'ship from', 'shipper', 'pu');
@@ -216,6 +264,7 @@ async function parseRatecon(buffer) {
     brokerPhone,
     brokerEmail,
     brokerMC,
+    reference,
     rate,
     miles,
     commodity,
@@ -231,7 +280,6 @@ async function parseRatecon(buffer) {
     deliveryZip: delivery.zip || null,
     deliveryDate,
     notes,
-    _rawText: text.substring(0, 2000), // send first 2000 chars for debugging
   };
 }
 

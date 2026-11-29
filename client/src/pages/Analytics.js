@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { analyticsApi, driversApi, brokersApi } from '../utils/api';
+import { totalOf } from '../utils/loadMeta';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { Download } from 'lucide-react';
 import CountUp from '../components/CountUp';
@@ -67,9 +68,9 @@ function getPeriod(preset, from, to, now) {
 
 // ---------- Number crunching ----------
 function summarize(list) {
-  const revenue = list.reduce((s, l) => s + (l.rate || 0), 0);
+  const revenue = list.reduce((s, l) => s + totalOf(l), 0);
   const miles = list.reduce((s, l) => s + (l.miles || 0), 0);
-  const unpaid = list.filter(l => l.status !== 'Paid').reduce((s, l) => s + (l.rate || 0), 0);
+  const unpaid = list.filter(l => l.status !== 'Paid').reduce((s, l) => s + totalOf(l), 0);
   // $/mile only counts loads that have miles, so a load with unknown miles can't inflate it
   const milesRevenue = list.filter(l => l.miles > 0).reduce((s, l) => s + (l.rate || 0), 0);
   return {
@@ -88,9 +89,9 @@ function groupRows(list, keyOf, nameOf) {
     const r = map.get(key);
     r.loads += 1;
     r.miles += l.miles || 0;
-    r.revenue += l.rate || 0;
+    r.revenue += totalOf(l);
     if (l.miles > 0) r.milesRevenue += l.rate || 0;
-    if (l.status !== 'Paid') r.unpaid += l.rate || 0;
+    if (l.status !== 'Paid') r.unpaid += totalOf(l);
   });
   return [...map.values()].map(r => ({
     ...r,
@@ -126,7 +127,7 @@ function buildSeries(loads, start, end, dateOf) {
   loads.forEach(l => {
     const d = dateOf(l);
     const b = rows.find(x => d >= x.s && d < x.e);
-    if (b) { b.revenue += l.rate || 0; b.loads += 1; b.miles += l.miles || 0; }
+    if (b) { b.revenue += totalOf(l); b.loads += 1; b.miles += l.miles || 0; }
   });
   return rows.map(({ label, title, revenue, loads: n, miles }) => ({ label, title, revenue, loads: n, miles }));
 }
@@ -409,7 +410,7 @@ export default function Analytics() {
   // Waiting to get paid
   const owedRows = owed.map(l => ({
     key: l._id, id: l._id, name: l.loadNumber, broker: l.broker?.name || '—', driver: l.driver?.name || '—',
-    status: l.status, days: ageDays(l), amount: l.rate || 0,
+    status: l.status, days: ageDays(l), amount: totalOf(l),
   }));
   const owedTotal = owedRows.reduce((s, r) => s + r.amount, 0);
 

@@ -244,6 +244,7 @@ export default function Landing() {
         <div className="lp-brand"><LogoMark size={26} className="lp-logo" /><Wordmark size={21} /></div>
         <div className="lp-foot-links">
           {signedIn ? <Link to="/dashboard">Dashboard</Link> : <><Link to="/login">Sign in</Link><Link to="/signup">Create account</Link></>}
+          <Link to="/terms">Terms</Link><Link to="/privacy">Privacy</Link>
         </div>
         <div className="lp-copy">© {new Date().getFullYear()} TruckFlow</div>
       </footer>

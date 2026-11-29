@@ -4,6 +4,7 @@ import { addDays, addHours, differenceInCalendarDays, format, isSameDay, startOf
 import { MapPin, Flag, ArrowRight, FileText, Hourglass, AlertTriangle, Contact, ShieldCheck, ClipboardCheck } from 'lucide-react';
 import { loadsApi, driversApi, trucksApi, trailersApi, takeBootFleet } from '../utils/api';
 import { LOADS_CHANGED } from './Reminders';
+import { totalOf } from '../utils/loadMeta';
 import './dashboard-snapshot.css';
 
 // The bottom of the dashboard: what's coming up, what money is waiting, and what's about to expire.
@@ -84,7 +85,7 @@ function GettingPaid({ loads, now }) {
   });
   const overdue = invoiced.filter(x => x.late > 0).sort((a, b) => b.late - a.late);
   const waiting = invoiced.filter(x => x.late <= 0);
-  const sum = xs => xs.reduce((s, x) => s + ((x.l || x).rate || 0), 0);
+  const sum = xs => xs.reduce((s, x) => s + totalOf(x.l || x), 0);
   const total = sum(ready) + sum(invoiced);
   const nextDue = waiting.sort((a, b) => a.due - b.due)[0];
 
@@ -117,7 +118,7 @@ function GettingPaid({ loads, now }) {
                 <span className="mono">{l.loadNumber}</span>
                 <span className="snap-overdue-who">{l.broker?.name || 'No broker'}</span>
                 <span className="snap-overdue-late">{late}d late</span>
-                <strong>{money(l.rate)}</strong>
+                <strong>{money(totalOf(l))}</strong>
               </Link>
             </li>
           ))}

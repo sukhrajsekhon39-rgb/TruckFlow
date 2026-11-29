@@ -10,6 +10,7 @@ const Truck = require('../models/Truck');
 const Trailer = require('../models/Trailer');
 const Broker = require('../models/Broker');
 const { cleanBody, isId, escapeRegex, serverError } = require('../utils/security');
+const { parseRatecon } = require('../utils/parseRatecon');
 
 const router = express.Router();
 const STATUSES = ['Pending', 'In Transit', 'Delivered', 'Invoiced', 'Paid'];
@@ -59,8 +60,49 @@ async function checkRefs(req, body) {
   }
 }
 
-// Load fields a client may set (documents and invoice flags are server-managed)
-const loadBody = body => cleanBody(body, ['documents', 'ratePerMile']);
+// Load fields a client may set. Documents, totals, trip times and invoice/payment dates are
+// managed by the server (trip times through POST /:id/progress).
+const loadBody = body => cleanBody(body, [
+  'documents', 'ratePerMile', 'total', 'stage', 'invoiceGenerated', 'invoiceDate', 'invoiceSentAt', 'invoiceSentTo', 'paidAt',
+]);
+
+const STAGES = Load.STAGES;
+const ADDRESS_KEYS = ['address', 'city', 'state', 'zip', 'scheduledTime'];
+
+// Pickup / delivery edits change only the fields sent, so recorded arrive / leave times survive
+function applyStops(load, body) {
+  for (const side of ['pickup', 'delivery']) {
+    const v = body[side];
+    if (v && typeof v === 'object') {
+      for (const k of ADDRESS_KEYS) if (k in v) load.set(`${side}.${k}`, v[k] === '' ? null : v[k]);
+    }
+    delete body[side];
+  }
+}
+
+// A status change also keeps the trip stage, payment date and invoice date in step
+function applyStatus(load, status) {
+  if (!STATUSES.includes(status)) { const e = new Error('Invalid status'); e.status = 400; throw e; }
+  load.status = status;
+  if (status === 'Pending') load.stage = 'Booked';
+  if (status === 'In Transit' && ['Booked', 'Delivered'].includes(load.stage)) load.stage = 'En route';
+  if (['Delivered', 'Invoiced', 'Paid'].includes(status)) load.stage = 'Delivered';
+  if (status === 'Invoiced' && !load.invoiceDate) load.invoiceDate = new Date();
+  if (status === 'Paid') { if (!load.paidAt) load.paidAt = new Date(); } else load.paidAt = undefined;
+}
+
+// A trip time from the client: a real date, not in the future (a few minutes of clock drift allowed)
+function parseWhen(v) {
+  if (v === null || v === '') return null;
+  const d = new Date(v);
+  if (isNaN(d)) { const e = new Error('That time isn’t valid.'); e.status = 400; throw e; }
+  if (d.getTime() > Date.now() + 10 * 60 * 1000) { const e = new Error('That time is in the future.'); e.status = 400; throw e; }
+  return d;
+}
+const TIME_FIELDS = {
+  pickupArrived: 'pickup.actualTime', pickupDeparted: 'pickup.departedAt',
+  deliveryArrived: 'delivery.actualTime', deliveryDeparted: 'delivery.departedAt',
+};
 
 async function nextLoadNumber(companyId) {
   for (let i = 0; i < 20; i++) {
@@ -130,7 +172,13 @@ router.post('/', async (req, res) => {
     const body = loadBody(req.body);
     await checkRefs(req, body);
     const loadNumber = String(body.loadNumber || '').trim() || await nextLoadNumber(req.companyId);
+    const status = body.status; delete body.status;
+    const stops = { pickup: body.pickup, delivery: body.delivery };
+    delete body.pickup; delete body.delivery;
     const load = new Load({ ...body, loadNumber, company: req.companyId });
+    applyStops(load, stops); // address fields and appointments only
+    if (body.factored === undefined) load.factored = undefined;
+    if (status) applyStatus(load, status);
     await load.save();
     res.status(201).json(await load.populate(POPULATE));
   } catch (err) { fail(res, err); }
@@ -143,9 +191,101 @@ router.put('/:id', async (req, res) => {
     if (!load) return;
     const body = loadBody(req.body);
     await checkRefs(req, body);
+    applyStops(load, body);
+    const status = body.status; delete body.status;
     load.set(body);
-    await load.save(); // runs validation and recalculates ratePerMile
+    if (status && status !== load.status) applyStatus(load, status);
+    await load.save(); // runs validation and recalculates the total and ratePerMile
     res.json(await load.populate(POPULATE));
+  } catch (err) { fail(res, err); }
+});
+
+// POST progress: the trip moves on (at shipper → loaded → at receiver → delivered).
+//   { stage, at? }   one step, at a given time (default: now)
+//   { times, stage?, status? }   set exact times (edit a time, or undo a step)
+router.post('/:id/progress', async (req, res) => {
+  try {
+    const load = await findOwnLoad(req, res);
+    if (!load) return;
+    const { stage, at, times, status } = req.body || {};
+    if (times && typeof times === 'object') {
+      for (const [k, path] of Object.entries(TIME_FIELDS)) if (k in times) load.set(path, parseWhen(times[k]));
+      if (stage !== undefined) {
+        if (!STAGES.includes(stage)) return res.status(400).json({ error: 'Invalid stage' });
+        load.stage = stage;
+      }
+      if (status !== undefined && status !== load.status) applyStatus(load, status);
+    } else {
+      if (!STAGES.includes(stage)) return res.status(400).json({ error: 'Invalid stage' });
+      const when = at ? parseWhen(at) : new Date();
+      const moving = ['Pending'].includes(load.status);
+      switch (stage) {
+        case 'Booked':
+          for (const path of Object.values(TIME_FIELDS)) load.set(path, null);
+          if (['In Transit', 'Delivered'].includes(load.status)) load.status = 'Pending';
+          break;
+        case 'At pickup':
+          load.set('pickup.actualTime', when);
+          if (moving) load.status = 'In Transit';
+          break;
+        case 'En route':
+          load.set('pickup.departedAt', when);
+          if (moving) load.status = 'In Transit';
+          break;
+        case 'At delivery':
+          load.set('delivery.actualTime', when);
+          if (moving) load.status = 'In Transit';
+          break;
+        case 'Delivered':
+          load.set('delivery.departedAt', when);
+          if (['Pending', 'In Transit'].includes(load.status)) load.status = 'Delivered';
+          break;
+        default: break;
+      }
+      load.stage = stage;
+    }
+    await load.save();
+    res.json(await load.populate(POPULATE));
+  } catch (err) { fail(res, err); }
+});
+
+// POST /ratecon: read a rate confirmation PDF and suggest the load's details (nothing is saved)
+const rateconUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    const ok = file.mimetype === 'application/pdf' && /\.pdf$/i.test(file.originalname || '');
+    cb(ok ? null : Object.assign(new Error('Upload the rate confirmation as a PDF.'), { status: 400 }), ok);
+  },
+});
+const squash = v => String(v || '').toLowerCase().replace(/\b(llc|inc|corp|co|ltd|logistics|transport|transportation|freight|brokerage|group|services)\b/g, '').replace(/[^a-z0-9]/g, '');
+
+router.post('/ratecon', (req, res, next) => {
+  rateconUpload.single('document')(req, res, err => {
+    if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Files can be up to 15 MB.' : err.message });
+    next();
+  });
+}, async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: 'Choose a PDF.' });
+    let found;
+    try { found = await parseRatecon(req.file.buffer); }
+    catch { return res.status(422).json({ error: 'We couldn’t read that PDF. If it’s a scan or photo, fill the load in by hand.' }); }
+
+    // Match the broker to one the company already has (by MC number, then by name)
+    const brokers = await Broker.find({ company: req.companyId }, 'name mcNumber').lean();
+    const mc = String(found.brokerMC || '').replace(/\D/g, '');
+    const name = squash(found.brokerName);
+    const match = (mc && brokers.find(b => String(b.mcNumber || '').replace(/\D/g, '') === mc))
+      || (name.length >= 3 && brokers.find(b => { const n = squash(b.name); return n && (n.includes(name) || name.includes(n)); }))
+      || null;
+
+    const textFound = Object.values(found).some(v => v);
+    res.json({
+      fields: found,
+      broker: match ? { _id: match._id, name: match.name } : null,
+      readable: textFound,
+    });
   } catch (err) { fail(res, err); }
 });
 

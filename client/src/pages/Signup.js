@@ -79,6 +79,7 @@ export default function Signup() {
 
         <SubmitButton loading={loading} loadingText="Creating your account…">Create account<ArrowRight size={15} strokeWidth={1.7} /></SubmitButton>
 
+        <p className="auth-hint" style={{ margin: 0 }}>By creating an account you agree to the <Link className="auth-link" to="/terms">Terms of Service</Link> and <Link className="auth-link" to="/privacy">Privacy Policy</Link>.</p>
         <div className="auth-fine"><Lock size={13} />Your password is stored only as a secure hash. Nobody at TruckFlow can read it.</div>
         <div className="auth-sep" />
         <div className="auth-foot">Already have an account? <Link className="auth-link" to="/login">Sign in</Link></div>

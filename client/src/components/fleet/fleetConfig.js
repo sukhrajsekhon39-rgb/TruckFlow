@@ -192,7 +192,9 @@ export const BROKERS = {
     { key: 'revenue', label: 'Revenue', align: 'right', sort: (b, s) => s.revenue, render: (b, s) => (s.revenue ? <span className="fl-money">{money(s.revenue)}</span> : '—') },
     { key: 'rpm', label: 'Avg $/mi', align: 'right', sort: (b, s) => s.rpm, render: (b, s) => (s.rpm ? `$${s.rpm.toFixed(2)}` : '—') },
     { key: 'unpaid', label: 'Owed to you', align: 'right', sort: (b, s) => s.unpaid, render: (b, s) => (s.unpaid ? <span>{money(s.unpaid)}{s.overdueCount > 0 && <span className="fl-exp is-expired" style={{ marginLeft: 8 }}>{s.overdueCount} late</span>}</span> : <span className="fl-muted">—</span>) },
-    { key: 'paymentTerms', label: 'Terms', sort: b => b.paymentTerms || 30, render: b => `Net ${b.paymentTerms || 30}` },
+    { key: 'paymentTerms', label: 'Pays in', sort: (b, s) => s.daysToPay ?? (b.paymentTerms || 30) + 1000, render: (b, s) => (
+      <><div className={s.daysToPay != null && s.daysToPay > (b.paymentTerms || 30) ? 'fl-late' : ''}>{s.daysToPay != null ? `${s.daysToPay} days avg` : '—'}</div><div className="fl-sub">Net {b.paymentTerms || 30} terms</div></>
+    ) },
     { key: 'last', label: 'Latest load', sort: (b, s) => (s.last ? +s.last : null), render: (b, s) => (s.last ? format(s.last, 'MMM d, yyyy') : <span className="fl-muted">None yet</span>) },
   ],
   cardLine: (b, s) => [b.contact, s.unpaid ? `${money(s.unpaid)} owed` : null].filter(Boolean).join(' · '),

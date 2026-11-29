@@ -22,10 +22,14 @@ async function viaCensus({ address, city, state, zip }) {
 
 // 2. ZIP centroid
 async function viaZip({ zip }) {
-  const z = String(zip || '').trim().slice(0, 5);
-  if (!/^\d{5}$/.test(z)) return null;
+  const raw = String(zip || '').trim().toUpperCase();
+  // US ZIP, or the first three characters of a Canadian postal code (its area)
+  const us = raw.slice(0, 5), ca = raw.replace(/\s+/g, '').slice(0, 3);
+  const url = /^\d{5}$/.test(us) ? `https://api.zippopotam.us/us/${us}`
+    : /^[A-Z]\d[A-Z]$/.test(ca) ? `https://api.zippopotam.us/ca/${ca}` : null;
+  if (!url) return null;
   try {
-    const { data } = await http.get(`https://api.zippopotam.us/us/${z}`);
+    const { data } = await http.get(url);
     const p = data?.places?.[0];
     return p ? { lat: parseFloat(p.latitude), lon: parseFloat(p.longitude) } : null;
   } catch (e) {
@@ -60,7 +64,7 @@ async function viaNominatim(loc) {
   if (wait > 0) await sleep(wait);
   lastNominatim = Date.now();
   const { data } = await http.get('https://nominatim.openstreetmap.org/search', {
-    params: { q, format: 'json', limit: 1, countrycodes: 'us' },
+    params: { q, format: 'json', limit: 1, countrycodes: 'us,ca' },
   });
   return data.length ? { lat: parseFloat(data[0].lat), lon: parseFloat(data[0].lon) } : null;
 }

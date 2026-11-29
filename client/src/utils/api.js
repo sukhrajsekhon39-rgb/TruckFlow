@@ -36,6 +36,20 @@ export const authApi = {
   getCompany:     () => api.get('/auth/company'),
   updateCompany:  (data) => api.put('/auth/company', data),
   deleteAccount:  (password) => api.delete('/auth/account', { data: { password } }),
+  verifyEmail:    (token) => api.post('/auth/verify', { token }),
+  resendVerify:   () => api.post('/auth/verify/resend'),
+  team:           () => api.get('/auth/team'),
+  invite:         (email) => api.post('/auth/team/invites', { email }),
+  cancelInvite:   (id) => api.delete(`/auth/team/invites/${id}`),
+  removeMember:   (id) => api.delete(`/auth/team/members/${id}`),
+  inviteInfo:     (token) => api.get('/auth/invite', { params: { token } }),
+  join:           (data) => api.post('/auth/join', data),
+};
+
+const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const invoicesApi = {
+  emailStatus: () => api.get('/invoices/email-status'),
+  send: (id, { to, cc, message }) => api.post(`/invoices/send/${id}`, { to, cc, message, timeZone: tz() }).then(changed),
 };
 
 // The whole loads list is shared by everything that shows it (greeting, dashboard cards,
@@ -100,6 +114,10 @@ export const loadsApi = {
     headers: { 'Content-Type': 'multipart/form-data' }
   }),
   deleteDoc: (id, docId) => api.delete(`/loads/${id}/documents/${docId}`),
+  // The trip moves on: { stage, at? } or exact { times, stage?, status? }
+  progress: (id, data) => api.post(`/loads/${id}/progress`, data).then(changed),
+  // Read a rate confirmation PDF and get suggested load details (saves nothing)
+  readRatecon: (file) => { const fd = new FormData(); fd.append('document', file); return api.post('/loads/ratecon', fd, { headers: { 'Content-Type': 'multipart/form-data' } }); },
 };
 
 export const driversApi = {
@@ -135,12 +153,7 @@ export const brokersApi = {
 };
 
 export const analyticsApi = {
-  getSummary: (params) => api.get('/analytics/summary', { params }),
   getRange: (params) => api.get('/analytics/range', { params }),
-};
-
-export const invoicesApi = {
-  generate: (loadId) => api.post(`/invoices/generate/${loadId}`, {}, { responseType: 'blob' }),
 };
 
 export const milesApi = {

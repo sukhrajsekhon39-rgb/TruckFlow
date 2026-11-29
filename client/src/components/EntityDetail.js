@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { format } from 'date-fns';
 import { ArrowLeft, Pencil, MoreHorizontal, Trash2, AlertTriangle, ArrowRight, Phone, Mail } from 'lucide-react';
 import { loadsApi } from '../utils/api';
+import { totalOf } from '../utils/loadMeta';
 import useDocumentTitle from '../utils/useDocumentTitle';
 import EntityForm from './fleet/EntityForm';
 import { statsFor, money, routeOf, ExpiryChip, StatusPill } from './fleet/fleetData';
@@ -92,7 +93,9 @@ export default function EntityDetail({ config }) {
   };
 
   const tiles = isBroker
-    ? [['Loads', s.count || '—'], ['Revenue', s.revenue ? money(s.revenue) : '—'], ['Avg $/mi', s.rpm ? `$${s.rpm.toFixed(2)}` : '—'], ['Owed to you', s.unpaid ? money(s.unpaid) : '—', s.overdueCount ? `${s.overdueCount} past terms` : null]]
+    ? [['Revenue', s.revenue ? money(s.revenue) : '—', s.count ? `${s.count} load${s.count === 1 ? '' : 's'}` : null], ['Avg $/mi', s.rpm ? `$${s.rpm.toFixed(2)}` : '—'],
+       ['Pays in', s.daysToPay != null ? `${s.daysToPay} days` : '—', s.daysToPay != null ? `average of ${s.paidCount} · terms Net ${item.paymentTerms || 30}` : `Terms Net ${item.paymentTerms || 30}`],
+       ['Owed to you', s.unpaid ? money(s.unpaid) : '—', s.overdueCount ? `${s.overdueCount} past terms` : null]]
     : [['Loads · 30 days', s.count30 || '—', s.count ? `${s.count} all time` : null], ['Revenue · 30 days', s.revenue30 ? money(s.revenue30) : '—', s.revenue ? `${money(s.revenue)} all time` : null],
        ['Miles · 30 days', s.miles30 ? s.miles30.toLocaleString() : '—'], ['Avg $/mi', s.rpm ? `$${s.rpm.toFixed(2)}` : '—']];
 
@@ -160,7 +163,7 @@ export default function EntityDetail({ config }) {
                     <li key={l._id}><Link to={`/loads/${l._id}`}>
                       <span className="mono">{l.loadNumber}</span><span className="fl-loads-route">{routeOf(l)}</span>
                       <span className="fl-loads-when">{l.invoiceDate ? `Invoiced ${format(new Date(l.invoiceDate), 'MMM d')}` : ''}</span>
-                      <strong>{money(l.rate)}</strong>
+                      <strong>{money(totalOf(l))}</strong>
                     </Link></li>
                   ))}
                 </ul>
@@ -185,7 +188,7 @@ export default function EntityDetail({ config }) {
                     <span className="fl-loads-route">{routeOf(l)}</span>
                     <span className="fl-loads-when">{l.pickup?.scheduledTime ? format(new Date(l.pickup.scheduledTime), 'MMM d') : ''}</span>
                     <span className={`badge ${BADGE[l.status]}`}>{l.status}</span>
-                    <strong>{l.rate ? money(l.rate) : '—'}</strong>
+                    <strong>{totalOf(l) ? money(totalOf(l)) : '—'}</strong>
                   </Link></li>
                 ))}
               </ul>

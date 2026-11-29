@@ -228,3 +228,4 @@ button.cal-chip.is-off i { box-shadow: none; }
 .cal-appt:hover { z-index: 20 !important; }
 .cal-tg:not(.is-day) .cal-appt-title .mono { font-size: 11.5px; letter-spacing: -0.02em; }
 .cal-appt { padding: 4px 7px; }
+.cal-rev strong { color: var(--green); font-weight: 600; }

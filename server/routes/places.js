@@ -20,7 +20,7 @@ router.get('/autocomplete', async (req, res) => {
         format: 'json',
         limit: 6,
         lang: 'en',
-        filter: 'countrycode:us',
+        filter: 'countrycode:us,ca',
         apiKey: process.env.GEOAPIFY_KEY,
       },
       timeout: 8000,

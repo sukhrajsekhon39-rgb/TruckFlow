@@ -22,18 +22,23 @@ function transport() {
 
 const FROM = () => process.env.MAIL_FROM || `TruckFlow <${process.env.SMTP_USER || process.env.GMAIL_USER || 'no-reply@localhost'}>`;
 
-async function sendMail({ to, subject, text, html }) {
+// True when the server can actually send email
+const mailConfigured = () => !!(process.env.SMTP_HOST || (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD));
+
+async function sendMail({ to, cc, subject, text, html, replyTo, attachments, fromName }) {
   const t = transport();
   if (!t) {
-    if (!IS_PROD) console.log(`\n[mail not configured] To: ${to}\nSubject: ${subject}\n${text}\n`);
+    if (!IS_PROD) console.log(`\n[mail not configured] To: ${to}\nSubject: ${subject}\n${text}\n${(attachments || []).map(a => `[attachment] ${a.filename}`).join('\n')}\n`);
     else console.warn('Email is not configured (set SMTP_* or GMAIL_* in .env); message not sent.');
     return;
   }
-  await t.sendMail({ from: FROM(), to, subject, text, html });
+  // From: shows the carrier's name, sent through the app's own address; replies go to the carrier
+  const from = fromName ? `"${String(fromName).replace(/["\r\n]/g, '')} via TruckFlow" <${(FROM().match(/<([^>]+)>/) || [])[1] || FROM()}>` : FROM();
+  await t.sendMail({ from, to, cc, subject, text, html, replyTo, attachments });
 }
 
 function appUrl() {
   return (process.env.APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
 }
 
-module.exports = { sendMail, appUrl };
+module.exports = { sendMail, appUrl, mailConfigured };

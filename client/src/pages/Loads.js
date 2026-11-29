@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { loadsApi, driversApi, trucksApi, trailersApi, brokersApi, milesApi } from '../utils/api';
-import { Plus, Search, MapPin, Navigation, Package, ChevronUp, ChevronDown, ChevronsUpDown, Users, Truck, Container, Building2, Check, ArrowRight, AlertTriangle, X, Download } from 'lucide-react';
+import { loadsApi, driversApi, trucksApi, trailersApi, brokersApi, milesApi, apiError } from '../utils/api';
+import { useAuth } from '../auth/AuthContext';
+import { EXTRA_TYPES, totalOf, money as fmtMoney, stageOf, STAGE_INFO } from '../utils/loadMeta';
+import { Plus, Search, MapPin, Navigation, Package, ChevronUp, ChevronDown, ChevronsUpDown, Users, Truck, Container, Building2, Check, ArrowRight, AlertTriangle, X, Download, FileUp, Sparkles, Trash2 } from 'lucide-react';
 import { format, startOfDay, startOfWeek, startOfMonth, addDays, addMonths } from 'date-fns';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import DateTimePicker from '../components/DateTimePicker';
@@ -23,9 +25,10 @@ function useIsMobile() {
   return isMobile;
 }
 
-function StatusBadge({ status }) {
+function StatusBadge({ status, load }) {
   const map = { 'Pending': 'badge-pending', 'In Transit': 'badge-transit', 'Delivered': 'badge-delivered', 'Invoiced': 'badge-invoiced', 'Paid': 'badge-paid' };
-  return <span className={`badge ${map[status] || ''}`}>{status}</span>;
+  const stage = load && status === 'In Transit' ? STAGE_INFO[stageOf(load)]?.short : null;
+  return <span className={`badge ${map[status] || ''}`}>{status}{stage && stage !== 'Loaded' ? ` · ${stage}` : ''}</span>;
 }
 
 function G({ cols, children, gap = 12, isMobile }) {
@@ -140,12 +143,21 @@ function validateLoad(form) {
   put('miles', check(form.miles, ['number']));
   put('weight', check(form.weight, ['number', v => (!v || Number(v) <= 200000 ? '' : 'That’s heavier than any legal load. Check the weight.')]));
   put('notes', rules.maxLength(2000)(form.notes));
+  put('brokerRef', rules.maxLength(60)(form.brokerRef));
+  (form.extras || []).forEach((e, i) => {
+    if (e.amount === '' && !e.note) return; // an empty row is ignored
+    put(`extra.${i}`, rules.required(e.amount, 'Amount') || rules.positive(e.amount) || rules.maxLength(200)(e.note));
+  });
   return x;
 }
 
-export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers, title }) {
+export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers: brokersIn, title, startImport }) {
   const isEdit = !!load?._id;
   const isMobile = useIsMobile();
+  const { company } = useAuth();
+  const factoringOn = !!company?.factoring?.enabled;
+  const [addedBrokers, setAddedBrokers] = useState([]);
+  const brokers = [...brokersIn, ...addedBrokers];
   const [form, setForm] = useState({
     status: 'Pending', loadNumber: '',
     driver: '', truck: '', trailer: '', broker: '',
@@ -167,6 +179,9 @@ export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, b
     'delivery.state': load?.delivery?.state || '',
     'delivery.zip': load?.delivery?.zip || '',
     'delivery.scheduledTime': load?.delivery?.scheduledTime ? format(new Date(load.delivery.scheduledTime), "yyyy-MM-dd'T'HH:mm") : '',
+    brokerRef: load?.brokerRef || '',
+    extras: (load?.extras || []).map(e => ({ type: e.type, amount: String(e.amount ?? ''), note: e.note || '' })),
+    factored: load?.factored ?? true,
   });
   const [saving, setSaving] = useState(false);
   const [calcMiles, setCalcMiles] = useState(false);
@@ -197,6 +212,74 @@ export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, b
   };
 
   const [milesEdited, setMilesEdited] = useState(!!load?.miles);
+
+  // ── Fill the form from a rate confirmation PDF (the PDF is attached to the load when it's saved) ──
+  const fileRef = React.useRef(null);
+  const [ratecon, setRatecon] = useState(null);        // the File, attached after saving
+  const [reading, setReading] = useState(false);
+  const [imported, setImported] = useState(null);      // { filled: [...], missing: [...], broker: {...} }
+  useEffect(() => { if (startImport && !isEdit) setTimeout(() => fileRef.current?.click(), 150); }, [startImport, isEdit]);
+
+  const toLocal = d => (d?.date ? `${d.date}T${d.time || '08:00'}` : '');
+  const importRatecon = async file => {
+    if (!file) return;
+    setReading(true);
+    try {
+      const { data } = await loadsApi.readRatecon(file);
+      const f = data.fields || {};
+      const next = {};
+      const filled = [], missing = [];
+      const take = (key, value, label) => { if (value !== null && value !== undefined && value !== '') { next[key] = String(value); filled.push(label); } else missing.push(label); };
+      take('rate', f.rate, 'rate');
+      take('brokerRef', f.reference, 'broker’s load #');
+      take('pickup.address', f.pickupAddress, 'pickup address');
+      take('pickup.city', f.pickupCity, 'pickup city');
+      take('pickup.state', f.pickupState, 'pickup state');
+      if (f.pickupZip) next['pickup.zip'] = f.pickupZip;
+      take('pickup.scheduledTime', toLocal(f.pickupDate), 'pickup date');
+      take('delivery.address', f.deliveryAddress, 'delivery address');
+      take('delivery.city', f.deliveryCity, 'delivery city');
+      take('delivery.state', f.deliveryState, 'delivery state');
+      if (f.deliveryZip) next['delivery.zip'] = f.deliveryZip;
+      take('delivery.scheduledTime', toLocal(f.deliveryDate), 'delivery date');
+      if (f.miles) { next.miles = String(f.miles); setMilesEdited(true); }
+      if (f.commodity) next.commodity = f.commodity;
+      if (f.weight) next.weight = String(f.weight);
+      if (f.notes) next.notes = [form.notes, f.notes].filter(Boolean).join('\n');
+      if (data.broker) { next.broker = data.broker._id; filled.push('broker'); }
+      setForm(prev => ({ ...prev, ...next }));
+      setErrors({});
+      setRatecon(file);
+      const noTime = [f.pickupDate, f.deliveryDate].some(d => d && !d.time);
+      setImported({ filled, missing: missing.filter(m => !filled.includes(m)), broker: data.broker ? null : (f.brokerName ? { name: f.brokerName, phone: f.brokerPhone, email: f.brokerEmail, mc: f.brokerMC } : null), noTime, readable: data.readable });
+      if (!data.readable) toast.error('That PDF has no readable text (probably a scan). Fill the load in by hand; it will still be attached.');
+    } catch (err) {
+      toast.error(apiError(err, 'We couldn’t read that rate confirmation.'));
+    } finally { setReading(false); if (fileRef.current) fileRef.current.value = ''; }
+  };
+
+  // Add the broker the rate confirmation named, then pick it
+  const addImportedBroker = async () => {
+    const b = imported?.broker;
+    if (!b?.name) return;
+    try {
+      const { data } = await brokersApi.create({ name: b.name, phone: b.phone || undefined, email: b.email || undefined, mcNumber: b.mc ? `MC-${b.mc}` : undefined });
+      setAddedBrokers(list => [...list, data]);
+      setForm(f => ({ ...f, broker: data._id }));
+      setImported(i => ({ ...i, broker: null, filled: [...i.filled, 'broker'] }));
+      toast.success(`${data.name} added to your brokers`);
+    } catch (err) { toast.error(apiError(err, 'Couldn’t add the broker.')); }
+  };
+
+  // ── Extra charges ──
+  const setExtra = (i, k, v) => {
+    setForm(f => ({ ...f, extras: f.extras.map((e, j) => (j === i ? { ...e, [k]: v } : e)) }));
+    setErrors(x => (x[`extra.${i}`] ? { ...x, [`extra.${i}`]: undefined } : x));
+  };
+  const addExtra = (type = 'Detention') => setForm(f => ({ ...f, extras: [...f.extras, { type, amount: '', note: '' }] }));
+  const removeExtra = i => setForm(f => ({ ...f, extras: f.extras.filter((_, j) => j !== i) }));
+  const extrasClean = form.extras.filter(e => e.amount !== '' && Number(e.amount) > 0).map(e => ({ type: e.type, amount: Math.round(parseFloat(e.amount) * 100) / 100, note: e.note.trim() || undefined }));
+  const formTotal = totalOf({ rate: parseFloat(form.rate) || 0, extras: extrasClean });
 
   const calculateMiles = async (silent = false) => {
     const pickup = { address: form['pickup.address'], city: form['pickup.city'], state: form['pickup.state'], zip: form['pickup.zip'] };
@@ -240,10 +323,20 @@ export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, b
         trailer: form.trailer || undefined, broker: form.broker || undefined,
         rate: parseFloat(form.rate) || 0, miles: parseFloat(form.miles) || 0,
         commodity: form.commodity?.trim(), weight: parseFloat(form.weight) || undefined, notes: form.notes,
+        brokerRef: form.brokerRef.trim(),
+        extras: extrasClean,
+        ...(factoringOn ? { factored: !!form.factored } : {}),
         pickup: { address: form['pickup.address'], city: form['pickup.city'].trim(), state: form['pickup.state'].trim().toUpperCase(), zip: form['pickup.zip'].trim().toUpperCase(), scheduledTime: form['pickup.scheduledTime'] ? new Date(form['pickup.scheduledTime']).toISOString() : null },
         delivery: { address: form['delivery.address'], city: form['delivery.city'].trim(), state: form['delivery.state'].trim().toUpperCase(), zip: form['delivery.zip'].trim().toUpperCase(), scheduledTime: form['delivery.scheduledTime'] ? new Date(form['delivery.scheduledTime']).toISOString() : null },
       };
       const res = isEdit ? await loadsApi.update(load._id, payload) : await loadsApi.create(payload);
+      // Attach the rate confirmation the form was filled from
+      if (!isEdit && ratecon && res?.data?._id) {
+        const fd = new FormData();
+        fd.append('document', ratecon);
+        fd.append('type', 'Ratecon');
+        await loadsApi.uploadDoc(res.data._id, fd).catch(() => toast.error('The load was saved, but the rate confirmation couldn’t be attached. Upload it on the load page.'));
+      }
       toast.success(isEdit ? 'Load updated' : 'Load created');
       window.dispatchEvent(new Event(LOADS_CHANGED)); // reminders, lists and the calendar refresh
       onSaved(res?.data); onClose();
@@ -264,6 +357,40 @@ export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, b
         </div>
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+
+          {!isEdit && (
+            <div className={`rc-import${imported ? ' is-done' : ''}`}>
+              <input ref={fileRef} type="file" accept="application/pdf,.pdf" hidden onChange={e => importRatecon(e.target.files?.[0])} />
+              {!imported ? (
+                <>
+                  <span className="rc-icon"><Sparkles size={16} /></span>
+                  <span className="rc-text"><strong>Have the rate confirmation?</strong><small>We’ll read the PDF and fill in this form. You check it before saving, and the PDF is attached to the load.</small></span>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => fileRef.current?.click()} disabled={reading}>
+                    {reading ? <div className="spinner" /> : <FileUp size={14} />} {reading ? 'Reading…' : 'Fill from PDF'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <span className="rc-icon"><Check size={16} /></span>
+                  <span className="rc-text">
+                    <strong>Filled {imported.filled.length} detail{imported.filled.length === 1 ? '' : 's'} from {ratecon?.name || 'the rate confirmation'}</strong>
+                    <small>
+                      {imported.missing.length ? `Not found: ${imported.missing.join(', ')}. ` : ''}
+                      {imported.noTime ? 'No appointment time was found, so 8:00 AM was used. ' : ''}
+                      Please check everything before saving.
+                    </small>
+                    {imported.broker && (
+                      <span className="rc-broker">
+                        Broker “{imported.broker.name}” isn’t in your list.
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={addImportedBroker}><Plus size={13} /> Add broker</button>
+                      </span>
+                    )}
+                  </span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => fileRef.current?.click()} disabled={reading}>Use another PDF</button>
+                </>
+              )}
+            </div>
+          )}
 
           {missing.length > 0 && (
             <div className="setup-banner" role="note">
@@ -321,14 +448,17 @@ export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, b
             </F>
           </G>
 
-          {/* Row 3: Broker / Commodity / Weight */}
-          <G cols="1fr 1fr 1fr" isMobile={isMobile}>
+          {/* Row 3: Broker / Broker ref / Commodity / Weight */}
+          <G cols="1.3fr 1fr 1fr 0.8fr" isMobile={isMobile}>
             <F label="Broker">
               {!brokers.length ? <EmptyPick label="broker" onAdd={() => goAdd('/brokers')} /> :
               <Select value={form.broker} onChange={v => set('broker', v)}>
                 <option value="">Select broker</option>
                 {brokers.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
               </Select>}
+            </F>
+            <F label="Broker’s load #" name="brokerRef" error={errors.brokerRef}>
+              <input className="form-control mono" maxLength={60} value={form.brokerRef} onChange={e => set('brokerRef', e.target.value)} placeholder="Their reference" />
             </F>
             <F label="Commodity">
               <input className="form-control" maxLength={100} value={form.commodity} onChange={e => set('commodity', e.target.value)} placeholder="e.g. Auto Parts" />
@@ -337,6 +467,42 @@ export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, b
               <input inputMode="numeric" className="form-control" value={form.weight} onChange={e => set('weight', e.target.value)} placeholder="0" />
             </F>
           </G>
+
+          {/* Extra charges on top of the linehaul */}
+          <div className="xc">
+            <div className="xc-head">
+              <span className="form-label" style={{ margin: 0 }}>Extra charges</span>
+              <span className="xc-total">Total <strong>{fmtMoney(formTotal)}</strong>{extrasClean.length ? <small> · linehaul {fmtMoney(parseFloat(form.rate) || 0)} + extras {fmtMoney(formTotal - (parseFloat(form.rate) || 0))}</small> : null}</span>
+            </div>
+            {form.extras.map((e, i) => (
+              <div key={i} className={`xc-row${errors[`extra.${i}`] ? ' has-error' : ''}`} data-field={`extra.${i}`}>
+                <Select compact value={e.type} onChange={v => setExtra(i, 'type', v)} aria-label="Charge type" style={{ minWidth: 150 }}>
+                  {EXTRA_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                </Select>
+                <input className="form-control xc-amt" inputMode="decimal" placeholder="Amount" value={e.amount} onChange={ev => setExtra(i, 'amount', ev.target.value)} aria-label="Amount" />
+                <input className="form-control" maxLength={200} placeholder={e.type === 'Detention' ? 'e.g. 3h 15m at receiver' : e.type === 'Lumper' ? 'Receipt #' : 'Note (optional)'} value={e.note} onChange={ev => setExtra(i, 'note', ev.target.value)} aria-label="Note" />
+                <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={() => removeExtra(i)} aria-label="Remove charge"><Trash2 size={14} /></button>
+                {errors[`extra.${i}`] && <div className="field-error" role="alert">{errors[`extra.${i}`]}</div>}
+              </div>
+            ))}
+            <div className="xc-add">
+              {['Detention', 'Lumper', 'Layover', 'TONU', 'Fuel surcharge', 'Other'].map(t => (
+                <button key={t} type="button" className="lf-tab" onClick={() => addExtra(t)}><Plus size={12} /> {t}</button>
+              ))}
+            </div>
+          </div>
+
+          {factoringOn && (
+            <label className="switch-row xc-factor">
+              <span>
+                <strong>Factor this load</strong>
+                <small>The invoice is assigned to {company.factoring.name} and goes to them for payment.</small>
+              </span>
+              <button type="button" role="switch" aria-checked={!!form.factored} className={`switch${form.factored ? ' is-on' : ''}`} onClick={() => set('factored', !form.factored)}>
+                <span className="sr-only">Factor this load</span><i />
+              </button>
+            </label>
+          )}
 
           <hr className="divider" style={{ margin: '4px 0' }} />
 
@@ -493,11 +659,13 @@ function downloadCsv(rows, name) {
     const s = v == null ? '' : String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const head = ['Load #', 'Status', 'Pickup', 'Pickup time', 'Delivery', 'Delivery time', 'Driver', 'Truck', 'Trailer', 'Broker', 'Commodity', 'Miles', 'Rate', 'Rate per mile'];
+  const head = ['Load #', 'Broker ref', 'Status', 'Pickup', 'Pickup time', 'Delivery', 'Delivery time', 'Driver', 'Truck', 'Trailer', 'Broker', 'Commodity', 'Miles', 'Linehaul', 'Extras', 'Total', 'Rate per mile', 'Delivered at', 'Paid on'];
   const lines = rows.map(l => [
-    l.loadNumber, l.status, cityOf(l.pickup), l.pickup?.scheduledTime ? format(new Date(l.pickup.scheduledTime), 'yyyy-MM-dd HH:mm') : '',
+    l.loadNumber, l.brokerRef, l.status, cityOf(l.pickup), l.pickup?.scheduledTime ? format(new Date(l.pickup.scheduledTime), 'yyyy-MM-dd HH:mm') : '',
     cityOf(l.delivery), l.delivery?.scheduledTime ? format(new Date(l.delivery.scheduledTime), 'yyyy-MM-dd HH:mm') : '',
-    l.driver?.name, l.truck?.unitNumber, l.trailer?.unitNumber, l.broker?.name, l.commodity, l.miles || '', l.rate || '', l.ratePerMile || '',
+    l.driver?.name, l.truck?.unitNumber, l.trailer?.unitNumber, l.broker?.name, l.commodity, l.miles || '', l.rate || '',
+    (totalOf(l) - (l.rate || 0)) || '', totalOf(l) || '', l.ratePerMile || '',
+    l.delivery?.departedAt ? format(new Date(l.delivery.departedAt), 'yyyy-MM-dd HH:mm') : '', l.paidAt ? format(new Date(l.paidAt), 'yyyy-MM-dd') : '',
   ].map(esc).join(','));
   const blob = new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
   const a = document.createElement('a');
@@ -610,7 +778,7 @@ export default function Loads() {
         case 'driver': return l.driver?.name?.toLowerCase() || null;
         case 'broker': return l.broker?.name?.toLowerCase() || null;
         case 'miles': return l.miles || null;
-        case 'rate': return l.rate || null;
+        case 'rate': return totalOf(l) || null;
         case 'rpm': return l.ratePerMile || null;
         default: return null;
       }
@@ -632,7 +800,7 @@ export default function Loads() {
     setParams(next, { replace: true });
   };
 
-  const totals = shown.reduce((t, l) => ({ rate: t.rate + (l.rate || 0), miles: t.miles + (l.miles || 0), milesRate: t.milesRate + (l.miles ? l.rate || 0 : 0) }), { rate: 0, miles: 0, milesRate: 0 });
+  const totals = shown.reduce((t, l) => ({ rate: t.rate + totalOf(l), miles: t.miles + (l.miles || 0), milesRate: t.milesRate + (l.miles ? l.rate || 0 : 0) }), { rate: 0, miles: 0, milesRate: 0 });
   const anyFilter = !!(status || driver || broker || truck || trailer || range || q || attention);
   const equipChip = truck ? ['truck', `Truck ${trucks.find(t => t._id === truck)?.unitNumber || ''}`] : trailer ? ['trailer', `Trailer ${trailers.find(t => t._id === trailer)?.unitNumber || ''}`] : null;
   const clearAll = () => { setSearch(''); setParams(new URLSearchParams(), { replace: true }); };
@@ -648,9 +816,14 @@ export default function Loads() {
           <h1 className="section-title"><span className="accent">Loads</span></h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginTop: 4 }}>{loads.length} load{loads.length === 1 ? '' : 's'} in total</p>
         </div>
-        <button className="btn btn-primary" style={isMobile ? { width: '100%', justifyContent: 'center' } : {}} onClick={() => setShowModal(true)}>
+        <div className="lf-add">
+        <button className="btn btn-secondary" style={isMobile ? { flex: 1, justifyContent: 'center' } : {}} onClick={() => setShowModal('import')} title="Read a rate confirmation PDF and fill in the load">
+          <FileUp size={16} /> From rate confirmation
+        </button>
+        <button className="btn btn-primary" style={isMobile ? { flex: 1, justifyContent: 'center' } : {}} onClick={() => setShowModal(true)}>
           <Plus size={16} /> Add Load
         </button>
+        </div>
       </div>
 
       {fleetReady && <SetupChecklist lists={{ drivers, trucks, trailers, brokers }} compact={loads.length > 0} />}
@@ -727,12 +900,12 @@ export default function Loads() {
               <div className="lf-card-top">
                 <span className="mono">{load.loadNumber}</span>
                 {isOverdue(load, now) && <span className="lf-late" title="Status needs an update"><AlertTriangle size={12} /></span>}
-                <StatusBadge status={load.status} />
+                <StatusBadge status={load.status} load={load} />
               </div>
               <div className="lf-card-route">{cityOf(load.pickup) || '—'} <span>→</span> {cityOf(load.delivery) || '—'}</div>
               <div className="lf-card-meta">
                 <span>{whenOf(load) ? fmtWhen(whenOf(load)) : 'No date'} · {load.driver?.name || 'No driver'}</span>
-                <strong>{load.rate ? `$${load.rate.toLocaleString()}` : '—'}</strong>
+                <strong>{totalOf(load) ? fmtMoney(totalOf(load)) : '—'}</strong>
               </div>
             </Link>
           ))}
@@ -751,7 +924,7 @@ export default function Loads() {
                   <SortHeader field="driver" label="Driver" sort={sort} onSort={onSort} />
                   <SortHeader field="broker" label="Broker" sort={sort} onSort={onSort} />
                   <SortHeader field="miles" label="Miles" sort={sort} onSort={onSort} align="right" />
-                  <SortHeader field="rate" label="Rate" sort={sort} onSort={onSort} align="right" />
+                  <SortHeader field="rate" label="Total" sort={sort} onSort={onSort} align="right" />
                   <SortHeader field="rpm" label="$/mi" sort={sort} onSort={onSort} align="right" />
                 </tr>
               </thead>
@@ -764,7 +937,7 @@ export default function Loads() {
                     </td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <StatusBadge status={load.status} />
+                        <StatusBadge status={load.status} load={load} />
                         {isOverdue(load, now) && <span className="lf-late" title="Pickup or delivery time has passed: update the status"><AlertTriangle size={12} /></span>}
                       </div>
                     </td>
@@ -782,7 +955,9 @@ export default function Loads() {
                     </td>
                     <td className={load.broker ? '' : 'lf-none'}>{load.broker?.name || '—'}</td>
                     <td style={{ textAlign: 'right' }}>{load.miles ? load.miles.toLocaleString() : '—'}</td>
-                    <td style={{ textAlign: 'right', color: 'var(--green)', fontWeight: 600 }}>{load.rate ? `$${load.rate.toLocaleString()}` : '—'}</td>
+                    <td style={{ textAlign: 'right', color: 'var(--green)', fontWeight: 600 }} title={load.extras?.length ? `Linehaul ${fmtMoney(load.rate)} + extras ${fmtMoney(totalOf(load) - (load.rate || 0))}` : undefined}>
+                      {totalOf(load) ? fmtMoney(totalOf(load)) : '—'}{load.extras?.length ? <span className="lf-extra">+</span> : null}
+                    </td>
                     <td style={{ textAlign: 'right', color: 'var(--blue)' }}>{load.ratePerMile ? `$${Number(load.ratePerMile).toFixed(2)}` : '—'}</td>
                   </tr>
                 ))}
@@ -793,8 +968,8 @@ export default function Loads() {
       )}
 
       {showModal && (
-        <LoadModal load={null} drivers={drivers} trucks={trucks} trailers={trailers} brokers={brokers}
-          onClose={() => setShowModal(false)} onSaved={fetchLoads} />
+        <LoadModal load={null} startImport={showModal === 'import'} drivers={drivers} trucks={trucks} trailers={trailers} brokers={brokers}
+          onClose={() => setShowModal(false)} onSaved={() => { fetchLoads(); brokersApi.getAll().then(r => setBrokers(r.data)).catch(() => {}); }} />
       )}
     </div>
   );

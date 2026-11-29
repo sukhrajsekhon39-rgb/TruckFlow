@@ -10,6 +10,7 @@ import { loadsApi, driversApi, trucksApi } from '../utils/api';
 import TimelineView from './TimelineView';
 import Select from './Select';
 import { LOADS_CHANGED } from './Reminders';
+import { totalOf } from '../utils/loadMeta';
 import './calendar.css';
 
 // Loads on a calendar, in the spirit of Teams/Outlook:
@@ -168,7 +169,7 @@ function LoadCard({ open, onClose }) {
         </dl>
 
         <div className="cal-card-money">
-          <div><span>Rate</span><strong>{money(l.rate)}</strong></div>
+          <div><span>Total</span><strong>{money(totalOf(l))}</strong></div>
           <div><span>Miles</span><strong>{l.miles ? l.miles.toLocaleString() : '—'}</strong></div>
           <div><span>Per mile</span><strong>{rpm ? `$${rpm.toFixed(2)}` : '—'}</strong></div>
         </div>
@@ -298,7 +299,7 @@ function TimeGrid({ days, trips, now, onOpen, onPickDay, wide }) {
                           <span className="mono">{l.loadNumber}</span>
                           <span className="cal-appt-sub"> · {wide || tall ? route(l) : place(seg.startsHere ? l.pickup : l.delivery)}</span>
                           {wide && l.driver?.name && <span className="cal-appt-sub"> · {l.driver.name}</span>}
-                          {wide && l.rate ? <span className="cal-appt-sub"> · {money(l.rate)}</span> : null}
+                          {wide && totalOf(l) ? <span className="cal-appt-sub"> · {money(totalOf(l))}</span> : null}
                         </span>
                         {!wide && tall && l.driver?.name && <span className="cal-appt-meta">{l.driver.name}</span>}
                         </span>
@@ -420,6 +421,8 @@ export default function LoadCalendar() {
   const rangeStart = view === 'month' ? startOfMonth(anchor) : days[0];
   const rangeEnd = view === 'month' ? addDays(endOfMonth(anchor), 1) : addDays(days[days.length - 1], 1);
   const inRange = trips.filter(t => t.start < rangeEnd && t.end >= rangeStart);
+  // Revenue of what's on screen (follows the view, the driver filter and the status chips)
+  const viewRevenue = inRange.reduce((sum, t) => sum + totalOf(t.load), 0);
 
   const weekish = view === 'week' || view === 'timeline';
   const title = view === 'day'
@@ -491,7 +494,7 @@ export default function LoadCalendar() {
           </button>
         ))}
         <span className="cal-legend-note">
-          {loads ? <>{inRange.length} load{inRange.length === 1 ? '' : 's'} in view</> : null}
+          {loads ? <>{inRange.length} load{inRange.length === 1 ? '' : 's'} in view<span className="cal-rev"> · <strong>{money(viewRevenue)}</strong> revenue</span></> : null}
           {unscheduled > 0 && <> · <Link to="/loads">{unscheduled} without dates</Link></>}
         </span>
       </div>

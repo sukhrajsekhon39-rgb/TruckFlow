@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { loadsApi } from '../utils/api';
+import { totalOf } from '../utils/loadMeta';
 import { LOADS_CHANGED } from '../components/Reminders';
 import { useAuth } from '../auth/AuthContext';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
@@ -21,7 +22,7 @@ function Sparkline({ loads, start, end, dateOf }) {
   const perDay = new Array(days).fill(0);
   loads.forEach(l => {
     const i = Math.floor((startOfDay(dateOf(l)) - start) / 86400000);
-    if (i >= 0 && i < days) perDay[i] += l.rate || 0;
+    if (i >= 0 && i < days) perDay[i] += totalOf(l);
   });
   let run = 0;
   const pts = perDay.map(v => (run += v));
@@ -124,9 +125,9 @@ function WorkSummary({ isMobile }) {
   const dateOf = l => new Date(l.pickup?.scheduledTime || l.createdAt);
 
   const sorted = [...loads].sort((a, b) => dateOf(b) - dateOf(a)); // newest first
-  const revenue = loads.reduce((s, l) => s + (l.rate || 0), 0);
+  const revenue = loads.reduce((s, l) => s + totalOf(l), 0);
   const miles = loads.reduce((s, l) => s + (l.miles || 0), 0);
-  const unpaid = loads.filter(l => l.status !== 'Paid').reduce((s, l) => s + (l.rate || 0), 0);
+  const unpaid = loads.filter(l => l.status !== 'Paid').reduce((s, l) => s + totalOf(l), 0);
   const milesRevenue = loads.filter(l => l.miles > 0).reduce((s, l) => s + (l.rate || 0), 0); // loads with unknown miles don't skew $/mile
 
   const kpis = [
@@ -234,7 +235,7 @@ function WorkSummary({ isMobile }) {
                       </div>
                     </div>
                     <div style={{ color: 'var(--green)', fontWeight: 700, fontSize: 15, flexShrink: 0 }}>
-                      ${(load.rate || 0).toLocaleString()}
+                      ${totalOf(load).toLocaleString()}
                     </div>
                   </div>
                 ))}
@@ -269,7 +270,7 @@ function WorkSummary({ isMobile }) {
                           {load.delivery?.city ? <span style={{ color: 'var(--text-muted)' }}> → {load.delivery.city}</span> : ''}
                         </td>
                         <td>{load.miles ? load.miles.toLocaleString() : '—'}</td>
-                        <td style={{ color: 'var(--green)', fontWeight: 600 }}>${(load.rate || 0).toLocaleString()}</td>
+                        <td style={{ color: 'var(--green)', fontWeight: 600 }}>${totalOf(load).toLocaleString()}</td>
                         <td>{load.miles ? `$${(load.rate / load.miles).toFixed(2)}` : '—'}</td>
                         <td><StatusBadge status={load.status} /></td>
                       </tr>
@@ -308,7 +309,7 @@ function todayFacts(loads, now) {
   const pickups = loads.filter(l => l.status === 'Pending' && on(l, 'pickup')).length;
   const drops = loads.filter(l => ['Pending', 'In Transit'].includes(l.status) && on(l, 'delivery')).length;
   const rolling = loads.filter(l => l.status === 'In Transit').length;
-  const owed = loads.filter(l => l.status === 'Invoiced').reduce((s, l) => s + (l.rate || 0), 0);
+  const owed = loads.filter(l => l.status === 'Invoiced').reduce((s, l) => s + totalOf(l), 0);
   const facts = [];
   if (rolling) facts.push([count(rolling, 'load', 'loads'), ' on the road']);
   if (pickups) facts.push([count(pickups, 'pickup', 'pickups'), ' today']);

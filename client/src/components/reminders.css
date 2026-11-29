@@ -120,3 +120,13 @@
   .rem-stack.is-min { left: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .rem-card, .rem-pill-dot { animation: none; } }
+
+/* Trip-step reminders */
+.rem-card.is-gold { --c: #D8BC86; }
+.rem-hint { color: #A9A69F; font-size: 12px; line-height: 1.4; }
+.rem-hint svg { flex: none; }
+.rem-text-btn { border: 0; background: transparent; color: #BDB9B0; font: inherit; font-size: 13px; cursor: pointer; padding: 6px 4px; }
+.rem-text-btn:hover { color: #F1EDE4; text-decoration: underline; text-underline-offset: 3px; }
+.rem-earlier { gap: 8px; }
+.rem-earlier-label { font-size: 13px; color: #BDB9B0; }
+.rem-meta strong { color: #E8B07C; font-weight: 600; margin-left: 3px; }

@@ -8,6 +8,7 @@ import { authApi, apiError } from '../utils/api';
 import { useAuth } from '../auth/AuthContext';
 import { PasswordRules, passwordOk } from '../auth/AuthShell';
 import useDocumentTitle from '../utils/useDocumentTitle';
+import { InvoicingSection, FactoringSection, TeamSection } from './SettingsBilling';
 import { rules, validateForm, focusFirstError } from '../utils/validate';
 
 function Section({ icon: Icon, title, sub, children, danger }) {
@@ -274,11 +275,11 @@ function RemindersSection() {
     window.dispatchEvent(new Event(REMINDERS_TOGGLED));
   };
   return (
-    <Section icon={BellRing} title="Status reminders" sub="A gentle nudge to mark a load In Transit after its pickup time, and Delivered after its delivery time. Saved on this device.">
+    <Section icon={BellRing} title="Status reminders" sub="A gentle, one-click nudge as each trip moves along: at the shipper, loaded, at the receiver, delivered, and any detention to bill. Saved on this device.">
       <label className="switch-row">
         <span>
-          <strong>Remind me to update load status</strong>
-          <small>Shows up a little after the scheduled time, with a one-click update.</small>
+          <strong>Remind me to update trip progress</strong>
+          <small>Shows up a little after each appointment, and you can enter the real time if it happened earlier.</small>
         </span>
         <button type="button" role="switch" aria-checked={on} className={`switch${on ? ' is-on' : ''}`} onClick={toggle}>
           <span className="sr-only">Status reminders</span><i />
@@ -307,6 +308,9 @@ export default function Settings() {
       </div>
       <div className="settings-stack">
         <CompanySection />
+        <InvoicingSection />
+        <FactoringSection />
+        <TeamSection />
         <ProfileSection />
         <PasswordSection />
         <RemindersSection />
