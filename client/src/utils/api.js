@@ -67,30 +67,34 @@ export const loadsApi = {
 
 export const driversApi = {
   getAll: () => api.get('/drivers'),
+  getById: (id) => api.get(`/drivers/${id}`),
   create: (data) => api.post('/drivers', data),
-  update: (id, data) => api.put(`/drivers/${id}`, data),
-  delete: (id) => api.delete(`/drivers/${id}`),
+  update: (id, data) => api.put(`/drivers/${id}`, data).then(changed), // loads show these names
+  delete: (id) => api.delete(`/drivers/${id}`).then(changed),
 };
 
 export const trucksApi = {
   getAll: () => api.get('/trucks'),
+  getById: (id) => api.get(`/trucks/${id}`),
   create: (data) => api.post('/trucks', data),
-  update: (id, data) => api.put(`/trucks/${id}`, data),
-  delete: (id) => api.delete(`/trucks/${id}`),
+  update: (id, data) => api.put(`/trucks/${id}`, data).then(changed), // loads show these names
+  delete: (id) => api.delete(`/trucks/${id}`).then(changed),
 };
 
 export const trailersApi = {
   getAll: () => api.get('/trailers'),
+  getById: (id) => api.get(`/trailers/${id}`),
   create: (data) => api.post('/trailers', data),
-  update: (id, data) => api.put(`/trailers/${id}`, data),
-  delete: (id) => api.delete(`/trailers/${id}`),
+  update: (id, data) => api.put(`/trailers/${id}`, data).then(changed), // loads show these names
+  delete: (id) => api.delete(`/trailers/${id}`).then(changed),
 };
 
 export const brokersApi = {
   getAll: () => api.get('/brokers'),
+  getById: (id) => api.get(`/brokers/${id}`),
   create: (data) => api.post('/brokers', data),
-  update: (id, data) => api.put(`/brokers/${id}`, data),
-  delete: (id) => api.delete(`/brokers/${id}`),
+  update: (id, data) => api.put(`/brokers/${id}`, data).then(changed), // loads show these names
+  delete: (id) => api.delete(`/brokers/${id}`).then(changed),
 };
 
 export const analyticsApi = {

@@ -1,9 +1,9 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { loadsApi, driversApi, trucksApi, trailersApi, brokersApi, milesApi } from '../utils/api';
-import { Plus, Search, Filter, Trash2, Eye, MapPin, Navigation, Package, ChevronUp, ChevronDown, ChevronsUpDown, Pencil, Users, Truck, Container, Building2, Check, ArrowRight } from 'lucide-react';
-import { format } from 'date-fns';
+import { Plus, Search, MapPin, Navigation, Package, ChevronUp, ChevronDown, ChevronsUpDown, Users, Truck, Container, Building2, Check, ArrowRight, AlertTriangle, X, Download } from 'lucide-react';
+import { format, startOfDay, startOfWeek, startOfMonth, addDays, addMonths } from 'date-fns';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import DateTimePicker from '../components/DateTimePicker';
 import Select, { STATUS_DOTS } from '../components/Select';
@@ -59,11 +59,29 @@ const joinList = a => (a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', ')
 const setupLink = path => `${path}?new=1&returnTo=${encodeURIComponent('/loads?new=1')}`;
 
 // Shown on the Loads page until the company has at least one of each
-function SetupChecklist({ lists }) {
+function SetupChecklist({ lists, compact }) {
   const navigate = useNavigate();
+  const [hidden, setHidden] = useState(() => sessionStorage.getItem('tf_setup_hint_hidden') === '1');
   const missing = SETUP.filter(x => !lists[x.list].length);
   if (!missing.length) return null;
   const done = SETUP.length - missing.length;
+
+  // Once there are loads, a slim reminder is enough
+  if (compact) {
+    if (hidden) return null;
+    return (
+      <div className="setup-hint" role="note">
+        <span className="setup-hint-text">Finish setting up: add {joinList(missing.map(m => `a ${m.label}`))} so loads and invoices are complete.</span>
+        <span className="setup-hint-actions">
+          {missing.map(({ key, path, label, Icon }) => (
+            <button key={key} type="button" className="btn btn-secondary btn-sm" onClick={() => navigate(`${path}?new=1`)}><Icon size={14} /> Add {label}</button>
+          ))}
+          <button type="button" className="setup-hint-x" onClick={() => { setHidden(true); try { sessionStorage.setItem('tf_setup_hint_hidden', '1'); } catch {} }} aria-label="Hide for now" title="Hide for now"><X size={14} /></button>
+        </span>
+      </div>
+    );
+  }
+
   return (
     <section className="card setup-card" aria-labelledby="setup-title">
       <div className="setup-head">
@@ -125,7 +143,7 @@ function validateLoad(form) {
   return x;
 }
 
-function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers }) {
+export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers, title }) {
   const isEdit = !!load?._id;
   const isMobile = useIsMobile();
   const [form, setForm] = useState({
@@ -222,13 +240,13 @@ function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers 
         trailer: form.trailer || undefined, broker: form.broker || undefined,
         rate: parseFloat(form.rate) || 0, miles: parseFloat(form.miles) || 0,
         commodity: form.commodity?.trim(), weight: parseFloat(form.weight) || undefined, notes: form.notes,
-        pickup: { address: form['pickup.address'], city: form['pickup.city'].trim(), state: form['pickup.state'].trim().toUpperCase(), zip: form['pickup.zip'].trim().toUpperCase(), scheduledTime: form['pickup.scheduledTime'] ? new Date(form['pickup.scheduledTime']).toISOString() : undefined },
-        delivery: { address: form['delivery.address'], city: form['delivery.city'].trim(), state: form['delivery.state'].trim().toUpperCase(), zip: form['delivery.zip'].trim().toUpperCase(), scheduledTime: form['delivery.scheduledTime'] ? new Date(form['delivery.scheduledTime']).toISOString() : undefined },
+        pickup: { address: form['pickup.address'], city: form['pickup.city'].trim(), state: form['pickup.state'].trim().toUpperCase(), zip: form['pickup.zip'].trim().toUpperCase(), scheduledTime: form['pickup.scheduledTime'] ? new Date(form['pickup.scheduledTime']).toISOString() : null },
+        delivery: { address: form['delivery.address'], city: form['delivery.city'].trim(), state: form['delivery.state'].trim().toUpperCase(), zip: form['delivery.zip'].trim().toUpperCase(), scheduledTime: form['delivery.scheduledTime'] ? new Date(form['delivery.scheduledTime']).toISOString() : null },
       };
-      if (isEdit) { await loadsApi.update(load._id, payload); toast.success('Load updated!'); }
-      else { await loadsApi.create(payload); toast.success('Load created!'); }
-      window.dispatchEvent(new Event(LOADS_CHANGED)); // reminders re-check the new times and status
-      onSaved(); onClose();
+      const res = isEdit ? await loadsApi.update(load._id, payload) : await loadsApi.create(payload);
+      toast.success(isEdit ? 'Load updated' : 'Load created');
+      window.dispatchEvent(new Event(LOADS_CHANGED)); // reminders, lists and the calendar refresh
+      onSaved(res?.data); onClose();
     } catch (err) {
       const msg = err.response?.data?.error || 'Error saving load';
       if (/load number/i.test(msg)) { setErrors({ loadNumber: msg }); focusFirstError({ loadNumber: msg }); }
@@ -241,7 +259,7 @@ function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers 
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal modal-lg">
         <div className="modal-header">
-          <h2 style={{ fontSize: isMobile ? 16 : 18 }}>{isEdit ? `Edit ${load.loadNumber}` : 'Add New Load'}</h2>
+          <h2 style={{ fontSize: isMobile ? 16 : 18 }}>{title || (isEdit ? `Edit ${load.loadNumber}` : 'Add New Load')}</h2>
           <button className="btn btn-ghost btn-icon" onClick={onClose}>✕</button>
         </div>
 
@@ -428,144 +446,197 @@ function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers 
   );
 }
 
+// ── Filters ──
+const DATE_RANGES = [
+  ['', 'All dates'],
+  ['upcoming', 'Upcoming'],
+  ['week', 'This week'],
+  ['month', 'This month'],
+  ['lastmonth', 'Last month'],
+  ['90d', 'Last 90 days'],
+];
+function dateWindow(key, now = new Date()) {
+  const day = startOfDay(now);
+  switch (key) {
+    case 'upcoming': return [day, null];
+    case 'week': { const s = startOfWeek(now, { weekStartsOn: 1 }); return [s, addDays(s, 7)]; }
+    case 'month': return [startOfMonth(now), addMonths(startOfMonth(now), 1)];
+    case 'lastmonth': return [addMonths(startOfMonth(now), -1), startOfMonth(now)];
+    case '90d': return [addDays(day, -90), addDays(day, 1)];
+    default: return null;
+  }
+}
+// A load whose pickup or delivery time has passed but whose status hasn't caught up
+const isOverdue = (l, now) => {
+  const pu = l.pickup?.scheduledTime && new Date(l.pickup.scheduledTime);
+  const de = l.delivery?.scheduledTime && new Date(l.delivery.scheduledTime);
+  return (l.status === 'Pending' && pu && pu < now) || (['Pending', 'In Transit'].includes(l.status) && de && de < now);
+};
+const whenOf = l => l.pickup?.scheduledTime || l.delivery?.scheduledTime;
+const cityOf = p => [p?.city, p?.state].filter(Boolean).join(', ');
+const fmtWhen = d => format(new Date(d), 'MMM d · h:mm a');
+
+function SortHeader({ field, label, sort, onSort, align }) {
+  const on = sort.field === field;
+  const Icon = !on ? ChevronsUpDown : sort.dir === 'asc' ? ChevronUp : ChevronDown;
+  return (
+    <th aria-sort={on ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'} style={align ? { textAlign: align } : undefined}>
+      <button type="button" className={`th-sort${on ? ' is-on' : ''}`} onClick={() => onSort(field)}>
+        {label}<Icon size={12} />
+      </button>
+    </th>
+  );
+}
+
+function downloadCsv(rows, name) {
+  const esc = v => {
+    const s = v == null ? '' : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const head = ['Load #', 'Status', 'Pickup', 'Pickup time', 'Delivery', 'Delivery time', 'Driver', 'Truck', 'Trailer', 'Broker', 'Commodity', 'Miles', 'Rate', 'Rate per mile'];
+  const lines = rows.map(l => [
+    l.loadNumber, l.status, cityOf(l.pickup), l.pickup?.scheduledTime ? format(new Date(l.pickup.scheduledTime), 'yyyy-MM-dd HH:mm') : '',
+    cityOf(l.delivery), l.delivery?.scheduledTime ? format(new Date(l.delivery.scheduledTime), 'yyyy-MM-dd HH:mm') : '',
+    l.driver?.name, l.truck?.unitNumber, l.trailer?.unitNumber, l.broker?.name, l.commodity, l.miles || '', l.rate || '', l.ratePerMile || '',
+  ].map(esc).join(','));
+  const blob = new Blob([[head.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(a.href);
+}
+
 export default function Loads() {
   const navigate = useNavigate();
+  const location = useLocation();
   const isMobile = useIsMobile();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [loads, setLoads] = useState([]);
+  const [params, setParams] = useSearchParams();
+  const [loads, setLoads] = useState(null);
   const [drivers, setDrivers] = useState([]);
   const [trucks, setTrucks] = useState([]);
   const [trailers, setTrailers] = useState([]);
   const [brokers, setBrokers] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
-  const [editLoad, setEditLoad] = useState(null);
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || '');
-  useDocumentTitle(statusFilter ? `${statusFilter} loads` : 'Loads');
-  const [sortField, setSortField] = useState('delivery.scheduledTime');
-  const [sortDir, setSortDir] = useState('desc');
 
-  const fetchLoads = useCallback(async () => {
-    const res = await loadsApi.getAll(statusFilter ? { status: statusFilter } : {});
-    setLoads(res.data);
-  }, [statusFilter]);
+  // Filters live in the address, so Back and bookmarks keep them
+  const status = params.get('status') || '';
+  const driver = params.get('driver') || '';
+  const broker = params.get('broker') || '';
+  const truck = params.get('truck') || '';
+  const trailer = params.get('trailer') || '';
+  const range = params.get('range') || '';
+  const attention = params.get('attention') === '1';
+  const [search, setSearch] = useState(params.get('q') || '');
+  const sort = { field: params.get('sort') || 'when', dir: params.get('dir') || 'desc' };
+  const setParam = (key, value) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value); else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  useDocumentTitle(status ? `${status} loads` : 'Loads');
+
+  // Search box → address, a moment after typing stops
+  useEffect(() => {
+    const t = setTimeout(() => { if ((params.get('q') || '') !== search.trim()) setParam('q', search.trim()); }, 250);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const fetchLoads = useCallback(() => loadsApi.list().then(setLoads).catch(() => setLoads(l => l || [])), []);
 
   useEffect(() => {
-    Promise.all([
-      fetchLoads(),
-      driversApi.getAll().then(r => setDrivers(r.data)),
-      trucksApi.getAll().then(r => setTrucks(r.data)),
-      trailersApi.getAll().then(r => setTrailers(r.data)),
-      brokersApi.getAll().then(r => setBrokers(r.data)),
-    ]).finally(() => setLoading(false));
-  }, [fetchLoads]);
-
-  // A status changed from a reminder: refresh the list
-  useEffect(() => {
-    const refresh = () => { fetchLoads().catch(() => {}); };
-    window.addEventListener(LOADS_CHANGED, refresh);
-    return () => window.removeEventListener(LOADS_CHANGED, refresh);
-  }, [fetchLoads]);
-
-  // The phone's + menu links here with ?new=1: open the Add Load form, then tidy the URL
-  useEffect(() => {
-    if (searchParams.get('new') !== '1') return;
-    setEditLoad(null);
-    setShowModal(true);
-    const next = new URLSearchParams(searchParams);
-    next.delete('new');
-    setSearchParams(next, { replace: true });
-  }, [searchParams]);
-
-  const handleDelete = async (id, e) => {
-    e.stopPropagation();
-    if (!window.confirm('Delete this load?')) return;
-    await loadsApi.delete(id);
-    toast.success('Load deleted');
     fetchLoads();
+    driversApi.getAll().then(r => setDrivers(r.data)).catch(() => {});
+    trucksApi.getAll().then(r => setTrucks(r.data)).catch(() => {});
+    trailersApi.getAll().then(r => setTrailers(r.data)).catch(() => {});
+    brokersApi.getAll().then(r => setBrokers(r.data)).catch(() => {});
+    window.addEventListener(LOADS_CHANGED, fetchLoads);
+    return () => window.removeEventListener(LOADS_CHANGED, fetchLoads);
+  }, [fetchLoads]);
+
+  // The phone's + menu (and the setup prompts) link here with ?new=1: open the Add Load form
+  useEffect(() => {
+    if (params.get('new') !== '1') return;
+    setShowModal(true);
+    setParam('new', '');
+  }, [params]);
+
+  const now = new Date();
+  const q = (params.get('q') || '').toLowerCase();
+
+  // Everything except the status, so the status tabs can show counts
+  const base = useMemo(() => {
+    if (!loads) return [];
+    const win = dateWindow(range);
+    return loads.filter(l => {
+      if (driver && (driver === 'none' ? l.driver : l.driver?._id !== driver)) return false;
+      if (broker && l.broker?._id !== broker) return false;
+      if (truck && l.truck?._id !== truck) return false;
+      if (trailer && l.trailer?._id !== trailer) return false;
+      if (win) {
+        const w = whenOf(l);
+        if (!w) return false;
+        const d = new Date(w);
+        if (d < win[0] || (win[1] && d >= win[1])) return false;
+      }
+      if (q) {
+        const hay = [l.loadNumber, l.status, l.driver?.name, l.truck?.unitNumber, l.trailer?.unitNumber, l.broker?.name, l.commodity, l.notes,
+          l.pickup?.address, l.pickup?.city, l.pickup?.state, l.pickup?.zip, l.delivery?.address, l.delivery?.city, l.delivery?.state, l.delivery?.zip]
+          .filter(Boolean).join(' ').toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [loads, driver, broker, truck, trailer, range, q]);
+
+  const counts = useMemo(() => {
+    const c = { '': base.length };
+    STATUS_OPTIONS.forEach(s => { c[s] = 0; });
+    base.forEach(l => { c[l.status] = (c[l.status] || 0) + 1; });
+    return c;
+  }, [base]);
+  const overdueCount = base.filter(l => isOverdue(l, now)).length;
+
+  const shown = useMemo(() => {
+    const list = base.filter(l => (!status || l.status === status) && (!attention || isOverdue(l, now)));
+    const val = l => {
+      switch (sort.field) {
+        case 'when': return whenOf(l) ? +new Date(whenOf(l)) : null;
+        case 'delivery': return l.delivery?.scheduledTime ? +new Date(l.delivery.scheduledTime) : null;
+        case 'loadNumber': return l.loadNumber || '';
+        case 'status': return STATUS_OPTIONS.indexOf(l.status);
+        case 'driver': return l.driver?.name?.toLowerCase() || null;
+        case 'broker': return l.broker?.name?.toLowerCase() || null;
+        case 'miles': return l.miles || null;
+        case 'rate': return l.rate || null;
+        case 'rpm': return l.ratePerMile || null;
+        default: return null;
+      }
+    };
+    const dir = sort.dir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      const av = val(a), bv = val(b);
+      if (av === bv) return 0;
+      if (av == null) return 1;   // missing values always last
+      if (bv == null) return -1;
+      return av < bv ? -dir : dir;
+    });
+  }, [base, status, attention, sort.field, sort.dir]);
+
+  const onSort = field => {
+    const next = new URLSearchParams(params);
+    const dir = sort.field === field ? (sort.dir === 'asc' ? 'desc' : 'asc') : (['loadNumber', 'driver', 'broker'].includes(field) ? 'asc' : 'desc');
+    next.set('sort', field); next.set('dir', dir);
+    setParams(next, { replace: true });
   };
 
-  const handleSort = (field) => {
-    if (sortField === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
-    else { setSortField(field); setSortDir('asc'); }
-  };
+  const totals = shown.reduce((t, l) => ({ rate: t.rate + (l.rate || 0), miles: t.miles + (l.miles || 0), milesRate: t.milesRate + (l.miles ? l.rate || 0 : 0) }), { rate: 0, miles: 0, milesRate: 0 });
+  const anyFilter = !!(status || driver || broker || truck || trailer || range || q || attention);
+  const equipChip = truck ? ['truck', `Truck ${trucks.find(t => t._id === truck)?.unitNumber || ''}`] : trailer ? ['trailer', `Trailer ${trailers.find(t => t._id === trailer)?.unitNumber || ''}`] : null;
+  const clearAll = () => { setSearch(''); setParams(new URLSearchParams(), { replace: true }); };
+  const open = l => navigate(`/loads/${l._id}`, { state: { from: location.search } });
 
-  // Full client-side search — matches anything
-  const q = search.trim().toLowerCase();
-  const filtered = loads.filter(l => {
-    if (!q) return true;
-    const fields = [
-      l.loadNumber,
-      l.status,
-      l.driver?.name,
-      l.truck?.unitNumber, l.truck?.make, l.truck?.model,
-      l.trailer?.unitNumber, l.trailer?.type,
-      l.broker?.name,
-      l.commodity,
-      l.pickup?.address, l.pickup?.city, l.pickup?.state, l.pickup?.zip,
-      l.delivery?.address, l.delivery?.city, l.delivery?.state, l.delivery?.zip,
-      l.notes,
-      l.rate ? `$${l.rate}` : null,
-      l.miles ? `${l.miles}` : null,
-      l.ratePerMile ? `${l.ratePerMile}` : null,
-      l.weight ? `${l.weight}` : null,
-      l.pickup?.scheduledTime ? format(new Date(l.pickup.scheduledTime), 'MM/dd/yyyy') : null,
-      l.delivery?.scheduledTime ? format(new Date(l.delivery.scheduledTime), 'MM/dd/yyyy') : null,
-    ];
-    return fields.some(f => f && f.toString().toLowerCase().includes(q));
-  });
-
-  // Sort
-  const sorted = [...filtered].sort((a, b) => {
-    let av, bv;
-    if (sortField === 'delivery.scheduledTime') {
-      av = a.delivery?.scheduledTime ? new Date(a.delivery.scheduledTime) : new Date(0);
-      bv = b.delivery?.scheduledTime ? new Date(b.delivery.scheduledTime) : new Date(0);
-    } else if (sortField === 'pickup.scheduledTime') {
-      av = a.pickup?.scheduledTime ? new Date(a.pickup.scheduledTime) : new Date(0);
-      bv = b.pickup?.scheduledTime ? new Date(b.pickup.scheduledTime) : new Date(0);
-    } else if (sortField === 'rate') {
-      av = a.rate || 0; bv = b.rate || 0;
-    } else if (sortField === 'miles') {
-      av = a.miles || 0; bv = b.miles || 0;
-    } else if (sortField === 'ratePerMile') {
-      av = a.ratePerMile || 0; bv = b.ratePerMile || 0;
-    } else if (sortField === 'status') {
-      const order = ['Pending','In Transit','Delivered','Invoiced','Paid'];
-      av = order.indexOf(a.status); bv = order.indexOf(b.status);
-    } else if (sortField === 'loadNumber') {
-      av = a.loadNumber || ''; bv = b.loadNumber || '';
-    } else if (sortField === 'broker') {
-      av = a.broker?.name || ''; bv = b.broker?.name || '';
-    } else if (sortField === 'driver') {
-      av = a.driver?.name || ''; bv = b.driver?.name || '';
-    } else {
-      av = 0; bv = 0;
-    }
-    if (av < bv) return sortDir === 'asc' ? -1 : 1;
-    if (av > bv) return sortDir === 'asc' ? 1 : -1;
-    return 0;
-  });
-
-  // Sort icon helper
-  const SortIcon = ({ field }) => {
-    if (sortField !== field) return <ChevronsUpDown size={12} color="var(--text-muted)" style={{ marginLeft: 4, opacity: 0.5 }} />;
-    return sortDir === 'asc'
-      ? <ChevronUp size={12} color="var(--accent)" style={{ marginLeft: 4 }} />
-      : <ChevronDown size={12} color="var(--accent)" style={{ marginLeft: 4 }} />;
-  };
-
-  const Th = ({ field, children, style }) => (
-    <th style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', ...style }}
-      onClick={() => handleSort(field)}>
-      <span style={{ display: 'inline-flex', alignItems: 'center' }}>
-        {children}<SortIcon field={field} />
-      </span>
-    </th>
-  );
-
-  if (loading) return <div className="page-loader"><div className="spinner" /></div>;
+  if (!loads) return <div className="page-loader"><div className="spinner" /></div>;
 
   return (
     <div className="page-enter">
@@ -573,118 +644,144 @@ export default function Loads() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 10, flexWrap: 'wrap' }}>
         <div>
           <h1 className="section-title"><span className="accent">Loads</span></h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginTop: 4 }}>
-            {sorted.length}{sorted.length !== loads.length ? ` of ${loads.length}` : ''} loads
-          </p>
+          <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginTop: 4 }}>{loads.length} load{loads.length === 1 ? '' : 's'} in total</p>
         </div>
-        <button className="btn btn-primary" style={isMobile ? { width: '100%', justifyContent: 'center' } : {}} onClick={() => { setEditLoad(null); setShowModal(true); }}>
+        <button className="btn btn-primary" style={isMobile ? { width: '100%', justifyContent: 'center' } : {}} onClick={() => setShowModal(true)}>
           <Plus size={16} /> Add Load
         </button>
       </div>
 
-      <SetupChecklist lists={{ drivers, trucks, trailers, brokers }} />
+      <SetupChecklist lists={{ drivers, trucks, trailers, brokers }} compact={loads.length > 0} />
 
-      {/* Filters */}
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-        <div className="search-bar" style={{ flex: 1, minWidth: isMobile ? '100%' : 200 }}>
-          <Search size={15} />
-          <input className="form-control" placeholder="Search loads, drivers, cities…" value={search} onChange={e => setSearch(e.target.value)} />
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Filter size={14} color="var(--text-muted)" />
-          <Select style={{ minWidth: 170 }} value={statusFilter} onChange={setStatusFilter} dots={STATUS_DOTS} aria-label="Filter by status">
-            <option value="">All Statuses</option>
-            {STATUS_OPTIONS.map(s => <option key={s}>{s}</option>)}
-          </Select>
-        </div>
+      {/* Status tabs */}
+      <div className="lf-tabs" role="tablist" aria-label="Status">
+        {[['', 'All'], ...STATUS_OPTIONS.map(s => [s, s])].map(([value, label]) => (
+          <button key={label} type="button" role="tab" aria-selected={status === value && !attention}
+            className={`lf-tab${status === value && !attention ? ' is-on' : ''}`}
+            onClick={() => { const n = new URLSearchParams(params); value ? n.set('status', value) : n.delete('status'); n.delete('attention'); setParams(n, { replace: true }); }}>
+            {value && <i style={{ background: STATUS_DOTS[value] }} />}
+            {label}<span className="lf-count">{counts[value] || 0}</span>
+          </button>
+        ))}
+        {overdueCount > 0 && (
+          <button type="button" role="tab" aria-selected={attention} className={`lf-tab is-alert${attention ? ' is-on' : ''}`}
+            onClick={() => { const n = new URLSearchParams(params); attention ? n.delete('attention') : n.set('attention', '1'); n.delete('status'); setParams(n, { replace: true }); }}
+            title="Pickup or delivery time has passed but the status hasn't been updated">
+            <AlertTriangle size={13} /> Overdue updates<span className="lf-count">{overdueCount}</span>
+          </button>
+        )}
       </div>
 
-      {/* Mobile: card list */}
-      {isMobile ? (
+      {/* Search and filters */}
+      <div className="lf-bar">
+        <div className="search-bar lf-search">
+          <Search size={15} />
+          <input className="form-control" placeholder="Search load #, city, driver, broker…" value={search} onChange={e => setSearch(e.target.value)} aria-label="Search loads" />
+          {search && <button type="button" className="lf-clear-x" onClick={() => setSearch('')} aria-label="Clear search"><X size={14} /></button>}
+        </div>
+        <Select compact value={range} onChange={v => setParam('range', v)} aria-label="Pickup date" style={{ minWidth: 150 }}>
+          {DATE_RANGES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+        </Select>
+        <Select compact value={driver} onChange={v => setParam('driver', v)} aria-label="Driver" style={{ minWidth: 150 }}>
+          <option value="">All drivers</option>
+          <option value="none">No driver</option>
+          {drivers.map(d => <option key={d._id} value={d._id}>{d.name}</option>)}
+        </Select>
+        <Select compact value={broker} onChange={v => setParam('broker', v)} aria-label="Broker" style={{ minWidth: 150 }}>
+          <option value="">All brokers</option>
+          {brokers.map(b => <option key={b._id} value={b._id}>{b.name}</option>)}
+        </Select>
+        {equipChip && <button type="button" className="lf-chip" onClick={() => setParam(equipChip[0], '')} aria-label={`Remove filter ${equipChip[1]}`}>{equipChip[1]} <X size={13} /></button>}
+        {anyFilter && <button type="button" className="lf-reset" onClick={clearAll}><X size={13} /> Clear filters</button>}
+      </div>
+
+      {/* What's shown */}
+      <div className="lf-summary">
+        <span><strong>{shown.length}</strong> load{shown.length === 1 ? '' : 's'}</span>
+        <span><strong>${Math.round(totals.rate).toLocaleString()}</strong> revenue</span>
+        <span><strong>{totals.miles.toLocaleString()}</strong> mi</span>
+        {totals.miles > 0 && <span><strong>${(totals.milesRate / totals.miles).toFixed(2)}</strong> /mi avg</span>}
+        <button type="button" className="lf-export" onClick={() => downloadCsv(shown, `loads-${format(now, 'yyyy-MM-dd')}.csv`)} disabled={!shown.length}>
+          <Download size={14} /> Export CSV
+        </button>
+      </div>
+
+      {shown.length === 0 ? (
+        <div className="card empty-state" style={{ padding: 40 }}>
+          <Package size={30} />
+          {loads.length === 0 ? (
+            <><h3>No loads yet</h3><p>Add your first load to start tracking it from pickup to paid.</p>
+              <button type="button" className="btn btn-primary btn-sm" style={{ marginTop: 12 }} onClick={() => setShowModal(true)}><Plus size={14} /> Add Load</button></>
+          ) : (
+            <><h3>No loads match</h3><p>Try a different search or fewer filters.</p>
+              <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 12 }} onClick={clearAll}>Clear filters</button></>
+          )}
+        </div>
+      ) : isMobile ? (
+        /* Phone: each card opens its load */
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {sorted.length === 0 ? (
-            <div className="card empty-state"><Package size={28} /><h3>No loads found</h3><p>Tap Add Load to get started</p></div>
-          ) : sorted.map(load => (
-            <div key={load._id} className="card" style={{ padding: '14px 16px', cursor: 'pointer' }} onClick={() => navigate(`/loads/${load._id}`)}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
-                <span className="mono" style={{ color: 'var(--accent)', fontWeight: 700, fontSize: 15 }}>{load.loadNumber}</span>
+          {shown.map(load => (
+            <Link key={load._id} to={`/loads/${load._id}`} state={{ from: location.search }} className="card lf-card">
+              <div className="lf-card-top">
+                <span className="mono">{load.loadNumber}</span>
+                {isOverdue(load, now) && <span className="lf-late" title="Status needs an update"><AlertTriangle size={12} /></span>}
                 <StatusBadge status={load.status} />
               </div>
-              <div style={{ fontSize: 13, marginBottom: 4 }}>
-                {load.pickup?.city || '—'}{load.pickup?.state ? `, ${load.pickup.state}` : ''}
-                <span style={{ color: 'var(--text-muted)' }}> → </span>
-                {load.delivery?.city || '—'}{load.delivery?.state ? `, ${load.delivery.state}` : ''}
+              <div className="lf-card-route">{cityOf(load.pickup) || '—'} <span>→</span> {cityOf(load.delivery) || '—'}</div>
+              <div className="lf-card-meta">
+                <span>{whenOf(load) ? fmtWhen(whenOf(load)) : 'No date'} · {load.driver?.name || 'No driver'}</span>
+                <strong>{load.rate ? `$${load.rate.toLocaleString()}` : '—'}</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6 }}>
-                <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-                  {load.driver?.name || 'No driver'} · {load.miles ? `${load.miles.toLocaleString()} mi` : '—'}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ color: 'var(--green)', fontWeight: 700 }}>{load.rate ? `$${load.rate.toLocaleString()}` : '—'}</span>
-                  <button className="btn btn-ghost btn-icon btn-sm" aria-label={`Edit ${load.loadNumber}`} onClick={e => { e.stopPropagation(); setEditLoad(load); setShowModal(true); }}>
-                    <Pencil size={14} />
-                  </button>
-                  <button className="btn btn-ghost btn-icon btn-sm" aria-label={`Delete ${load.loadNumber}`} style={{ color: 'var(--red)' }} onClick={e => handleDelete(load._id, e)}>
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </div>
-            </div>
+            </Link>
           ))}
         </div>
       ) : (
-        /* Desktop: table */
+        /* Desktop: click a row to open the load */
         <div className="card" style={{ padding: 0 }}>
           <div className="table-container">
-            <table>
+            <table className="lf-table">
               <thead>
                 <tr>
-                  <Th field="loadNumber">Load #</Th>
-                  <Th field="status">Status</Th>
-                  <Th field="driver">Driver</Th>
-                  <th>Truck / Trailer</th>
-                  <Th field="pickup.scheduledTime">Pickup</Th>
-                  <Th field="delivery.scheduledTime">Delivery</Th>
-                  <Th field="miles">Miles</Th>
-                  <Th field="rate">Rate</Th>
-                  <Th field="ratePerMile">RPM</Th>
-                  <Th field="broker">Broker</Th>
-                  <th></th>
+                  <SortHeader field="loadNumber" label="Load #" sort={sort} onSort={onSort} />
+                  <SortHeader field="status" label="Status" sort={sort} onSort={onSort} />
+                  <SortHeader field="when" label="Pickup" sort={sort} onSort={onSort} />
+                  <SortHeader field="delivery" label="Delivery" sort={sort} onSort={onSort} />
+                  <SortHeader field="driver" label="Driver" sort={sort} onSort={onSort} />
+                  <SortHeader field="broker" label="Broker" sort={sort} onSort={onSort} />
+                  <SortHeader field="miles" label="Miles" sort={sort} onSort={onSort} align="right" />
+                  <SortHeader field="rate" label="Rate" sort={sort} onSort={onSort} align="right" />
+                  <SortHeader field="rpm" label="$/mi" sort={sort} onSort={onSort} align="right" />
                 </tr>
               </thead>
               <tbody>
-                {sorted.length === 0 ? (
-                  <tr><td colSpan={11}>
-                    <div className="empty-state"><Package size={32} /><h3>No loads found</h3><p>Add your first load to get started</p></div>
-                  </td></tr>
-                ) : sorted.map(load => (
-                  <tr key={load._id} style={{ cursor: 'pointer' }}>
-                    <td onClick={() => navigate(`/loads/${load._id}`)}><span className="mono" style={{ color: 'var(--accent)' }}>{load.loadNumber}</span></td>
-                    <td onClick={() => navigate(`/loads/${load._id}`)}><StatusBadge status={load.status} /></td>
-                    <td onClick={() => navigate(`/loads/${load._id}`)}>{load.driver?.name || '—'}</td>
-                    <td onClick={() => navigate(`/loads/${load._id}`)}>
-                      <div style={{ fontSize: 13 }}>{load.truck?.unitNumber || '—'}</div>
-                      <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{load.trailer?.unitNumber || '—'}</div>
-                    </td>
-                    <td onClick={() => navigate(`/loads/${load._id}`)}>
-                      <div style={{ fontSize: 13 }}>{load.pickup?.city || '—'}{load.pickup?.state ? `, ${load.pickup.state}` : ''}</div>
-                      {load.pickup?.scheduledTime && <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{format(new Date(load.pickup.scheduledTime), 'MM/dd HH:mm')}</div>}
-                    </td>
-                    <td onClick={() => navigate(`/loads/${load._id}`)}>
-                      <div style={{ fontSize: 13 }}>{load.delivery?.city || '—'}{load.delivery?.state ? `, ${load.delivery.state}` : ''}</div>
-                      {load.delivery?.scheduledTime && <div style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{format(new Date(load.delivery.scheduledTime), 'MM/dd HH:mm')}</div>}
-                    </td>
-                    <td onClick={() => navigate(`/loads/${load._id}`)}>{load.miles ? load.miles.toLocaleString() : '—'}</td>
-                    <td onClick={() => navigate(`/loads/${load._id}`)} style={{ color: 'var(--green)', fontWeight: 600 }}>{load.rate ? `$${load.rate.toLocaleString()}` : '—'}</td>
-                    <td onClick={() => navigate(`/loads/${load._id}`)}>{load.ratePerMile ? <span style={{ color: 'var(--blue)' }}>${load.ratePerMile}/mi</span> : '—'}</td>
-                    <td onClick={() => navigate(`/loads/${load._id}`)}>{load.broker?.name || '—'}</td>
+                {shown.map(load => (
+                  <tr key={load._id} className="lf-row" onClick={e => { if (!e.target.closest('a')) open(load); }}>
                     <td>
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <button className="btn btn-ghost btn-icon btn-sm" onClick={() => navigate(`/loads/${load._id}`)}><Eye size={14} /></button>
-                        <button className="btn btn-ghost btn-icon btn-sm" aria-label={`Edit ${load.loadNumber}`} onClick={e => { setEditLoad(load); setShowModal(true); e.stopPropagation(); }}><Pencil size={14} /></button>
-                        <button className="btn btn-ghost btn-icon btn-sm" style={{ color: 'var(--red)' }} onClick={e => handleDelete(load._id, e)}><Trash2 size={14} /></button>
+                      <Link to={`/loads/${load._id}`} state={{ from: location.search }} className="mono lf-num">{load.loadNumber}</Link>
+                      {load.commodity && <div className="lf-sub">{load.commodity}</div>}
+                    </td>
+                    <td>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <StatusBadge status={load.status} />
+                        {isOverdue(load, now) && <span className="lf-late" title="Pickup or delivery time has passed: update the status"><AlertTriangle size={12} /></span>}
                       </div>
                     </td>
+                    <td>
+                      <div className="lf-city">{cityOf(load.pickup) || '—'}</div>
+                      {load.pickup?.scheduledTime && <div className="lf-sub">{fmtWhen(load.pickup.scheduledTime)}</div>}
+                    </td>
+                    <td>
+                      <div className="lf-city">{cityOf(load.delivery) || '—'}</div>
+                      {load.delivery?.scheduledTime && <div className="lf-sub">{fmtWhen(load.delivery.scheduledTime)}</div>}
+                    </td>
+                    <td>
+                      <div className={load.driver ? '' : 'lf-none'}>{load.driver?.name || 'Unassigned'}</div>
+                      {(load.truck || load.trailer) && <div className="lf-sub">{[load.truck?.unitNumber && `Truck ${load.truck.unitNumber}`, load.trailer?.unitNumber && `Trailer ${load.trailer.unitNumber}`].filter(Boolean).join(' · ')}</div>}
+                    </td>
+                    <td className={load.broker ? '' : 'lf-none'}>{load.broker?.name || '—'}</td>
+                    <td style={{ textAlign: 'right' }}>{load.miles ? load.miles.toLocaleString() : '—'}</td>
+                    <td style={{ textAlign: 'right', color: 'var(--green)', fontWeight: 600 }}>{load.rate ? `$${load.rate.toLocaleString()}` : '—'}</td>
+                    <td style={{ textAlign: 'right', color: 'var(--blue)' }}>{load.ratePerMile ? `$${Number(load.ratePerMile).toFixed(2)}` : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -694,7 +791,7 @@ export default function Loads() {
       )}
 
       {showModal && (
-        <LoadModal load={editLoad} drivers={drivers} trucks={trucks} trailers={trailers} brokers={brokers}
+        <LoadModal load={null} drivers={drivers} trucks={trucks} trailers={trailers} brokers={brokers}
           onClose={() => setShowModal(false)} onSaved={fetchLoads} />
       )}
     </div>

@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import api, { loadsApi, clearLoadsCache } from '../utils/api';
+import api, { loadsApi, clearLoadsCache, driversApi, trucksApi, trailersApi, brokersApi } from '../utils/api';
 import { useAuth } from '../auth/AuthContext';
-import { ArrowLeft, FileText, Upload, Trash2, Download, Receipt, CheckCircle, Eye } from 'lucide-react';
+import { ArrowLeft, FileText, Upload, Trash2, Download, Receipt, CheckCircle, Eye, Pencil, MoreHorizontal, Copy, AlertTriangle } from 'lucide-react';
 import { format } from 'date-fns';
 import PdfViewerModal from '../components/PdfViewerModal';
 import { LOADS_CHANGED } from '../components/Reminders';
 import Select, { STATUS_DOTS } from '../components/Select';
 import useDocumentTitle from '../utils/useDocumentTitle';
+import { LoadModal } from './Loads';
+import { useDismiss } from '../components/popover';
 
 function useIsMobile() {
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
@@ -110,6 +112,63 @@ function DocTypeModal({ file, onConfirm, onCancel }) {
   );
 }
 
+// ⋯ menu: the less common actions, so the header stays calm
+function MoreMenu({ onDuplicate, onDelete }) {
+  const [open, setOpen] = useState(false);
+  const btnRef = React.useRef(null);
+  const menuRef = React.useRef(null);
+  const close = React.useCallback(() => setOpen(false), []);
+  useDismiss(open, btnRef, menuRef, close);
+  return (
+    <div className="ld-more">
+      <button ref={btnRef} type="button" className="btn btn-secondary btn-icon" aria-label="More actions" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+        <MoreHorizontal size={17} />
+      </button>
+      {open && (
+        <div ref={menuRef} className="ld-menu" role="menu">
+          <button type="button" role="menuitem" onClick={() => { close(); onDuplicate(); }}>
+            <Copy size={15} /><span><strong>Duplicate load</strong><small>Same route, people and rate. New dates.</small></span>
+          </button>
+          <div className="ld-menu-sep" />
+          <button type="button" role="menuitem" className="is-danger" onClick={() => { close(); onDelete(); }}>
+            <Trash2 size={15} /><span><strong>Delete load</strong><small>Removes it and its documents</small></span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ConfirmDelete({ load, onCancel, onConfirm, busy }) {
+  const docs = load.documents?.length || 0;
+  React.useEffect(() => {
+    const key = e => { if (e.key === 'Escape' && !busy) onCancel(); };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [onCancel, busy]);
+  return (
+    <div className="modal-overlay" onClick={e => e.target === e.currentTarget && !busy && onCancel()}>
+      <div className="modal ld-confirm" role="alertdialog" aria-modal="true" aria-labelledby="ld-del-title" aria-describedby="ld-del-body">
+        <div className="modal-body" style={{ display: 'flex', gap: 14 }}>
+          <span className="ld-confirm-icon"><AlertTriangle size={18} /></span>
+          <div>
+            <h2 id="ld-del-title" style={{ fontSize: 18, margin: '2px 0 6px' }}>Delete load {load.loadNumber}?</h2>
+            <p id="ld-del-body" style={{ margin: 0, color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.55 }}>
+              This permanently removes the load{docs ? ` and its ${docs} document${docs === 1 ? '' : 's'}` : ''}. It can’t be undone.
+            </p>
+          </div>
+        </div>
+        <div className="modal-footer">
+          <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy} autoFocus>Cancel</button>
+          <button type="button" className="btn btn-danger" onClick={onConfirm} disabled={busy}>
+            {busy ? <div className="spinner" /> : <Trash2 size={15} />} Delete load
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function LoadDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -124,6 +183,41 @@ export default function LoadDetail() {
   const [generatingInvoice, setGeneratingInvoice] = useState(false);
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const { company } = useAuth();
+  const location = useLocation();
+  const backTo = `/loads${location.state?.from || ''}`; // back to the list with its filters
+  const [editor, setEditor] = useState(null);           // { mode: 'edit' | 'duplicate' }
+  const [lists, setLists] = useState(null);             // drivers, trucks, trailers, brokers for the form
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const openEditor = async mode => {
+    if (!lists) {
+      try {
+        const [d, t, tr, b] = await Promise.all([driversApi.getAll(), trucksApi.getAll(), trailersApi.getAll(), brokersApi.getAll()]);
+        setLists({ drivers: d.data, trucks: t.data, trailers: tr.data, brokers: b.data });
+      } catch { toast.error('Couldn’t open the form. Try again.'); return; }
+    }
+    setEditor({ mode });
+  };
+
+  // A copy for a repeat lane: same route, people, rate and cargo; new number, dates and status
+  const duplicateOf = l => ({
+    ...l, _id: undefined, loadNumber: '', status: 'Pending', documents: [], invoiceGenerated: false, invoiceDate: undefined,
+    pickup: { ...l.pickup, scheduledTime: null }, delivery: { ...l.delivery, scheduledTime: null },
+  });
+
+  const deleteLoad = async () => {
+    setDeleting(true);
+    try {
+      await loadsApi.delete(id);
+      window.dispatchEvent(new Event(LOADS_CHANGED));
+      toast.success(`Load ${load.loadNumber} deleted`);
+      navigate(backTo, { replace: true });
+    } catch (err) {
+      toast.error(err.response?.data?.error || 'Couldn’t delete the load');
+      setDeleting(false);
+    }
+  };
 
   const fetchLoad = async () => {
     const res = await loadsApi.getById(id);
@@ -217,7 +311,7 @@ export default function LoadDetail() {
     <div className="page-enter">
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
-        <button className="btn btn-ghost btn-icon" onClick={() => navigate('/loads')}><ArrowLeft size={18} /></button>
+        <Link className="btn btn-ghost btn-icon" to={backTo} aria-label="Back to loads" title="Back to loads"><ArrowLeft size={18} /></Link>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <h1 className="serif" style={{ fontSize: isMobile ? 32 : 44, lineHeight: 1 }}>Load <span style={{ color: 'var(--accent)' }}>{load.loadNumber}</span></h1>
@@ -236,10 +330,14 @@ export default function LoadDetail() {
           <Select style={{ width: isMobile ? '100%' : 'auto', minWidth: 170 }} value={load.status} onChange={updateStatus} dots={STATUS_DOTS} aria-label="Load status">
             {['Pending','In Transit','Delivered','Invoiced','Paid'].map(s => <option key={s}>{s}</option>)}
           </Select>
-          <button className="btn btn-primary" style={isMobile ? { width: '100%', justifyContent: 'center' } : {}} onClick={() => setShowInvoiceModal(true)} disabled={generatingInvoice}>
+          <button className="btn btn-primary" style={isMobile ? { flex: 1, justifyContent: 'center' } : {}} onClick={() => setShowInvoiceModal(true)} disabled={generatingInvoice}>
             <Receipt size={15} />
             {load.invoiceGenerated ? 'Re-generate Invoice' : 'Generate Invoice'}
           </button>
+          <button type="button" className="btn btn-secondary" onClick={() => openEditor('edit')}>
+            <Pencil size={15} /> Edit
+          </button>
+          <MoreMenu onDuplicate={() => openEditor('duplicate')} onDelete={() => setConfirmDelete(true)} />
         </div>
       </div>
 
@@ -337,6 +435,21 @@ export default function LoadDetail() {
           ))}
         </div>
       </div>
+
+      {editor && lists && (
+        <LoadModal
+          load={editor.mode === 'edit' ? load : duplicateOf(load)}
+          title={editor.mode === 'duplicate' ? `Duplicate ${load.loadNumber}` : undefined}
+          {...lists}
+          onClose={() => setEditor(null)}
+          onSaved={saved => {
+            if (editor.mode === 'duplicate' && saved?._id) navigate(`/loads/${saved._id}`, { state: location.state });
+            else fetchLoad();
+          }}
+        />
+      )}
+
+      {confirmDelete && <ConfirmDelete load={load} busy={deleting} onCancel={() => setConfirmDelete(false)} onConfirm={deleteLoad} />}
 
       {/* PDF Viewer */}
       {viewerDoc && (

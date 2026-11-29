@@ -14,10 +14,10 @@ import Dashboard from './pages/Dashboard';
 import Loads from './pages/Loads';
 import Calendar from './pages/Calendar';
 import LoadDetail from './pages/LoadDetail';
-import Drivers from './pages/Drivers';
-import Trucks from './pages/Trucks';
-import Trailers from './pages/Trailers';
-import Brokers from './pages/Brokers';
+import Drivers, { DriverDetail } from './pages/Drivers';
+import Trucks, { TruckDetail } from './pages/Trucks';
+import Trailers, { TrailerDetail } from './pages/Trailers';
+import Brokers, { BrokerDetail } from './pages/Brokers';
 import Analytics from './pages/Analytics';
 import Settings from './pages/Settings';
 
@@ -61,9 +61,13 @@ export default function App() {
           <Route path="loads/:id"  element={<LoadDetail />} />
           <Route path="calendar"   element={<Calendar />} />
           <Route path="drivers"    element={<Drivers />} />
+          <Route path="drivers/:id" element={<DriverDetail />} />
           <Route path="trucks"     element={<Trucks />} />
+          <Route path="trucks/:id" element={<TruckDetail />} />
           <Route path="trailers"   element={<Trailers />} />
+          <Route path="trailers/:id" element={<TrailerDetail />} />
           <Route path="brokers"    element={<Brokers />} />
+          <Route path="brokers/:id" element={<BrokerDetail />} />
           <Route path="analytics"  element={<Analytics />} />
           <Route path="settings"   element={<Settings />} />
         </Route>
