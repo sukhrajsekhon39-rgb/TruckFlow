@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import { loadsApi, driversApi, trucksApi, trailersApi, brokersApi, milesApi, apiError } from '../utils/api';
 import { useAuth } from '../auth/AuthContext';
 import { EXTRA_TYPES, totalOf, money as fmtMoney, stageOf, STAGE_INFO } from '../utils/loadMeta';
-import { Plus, Search, MapPin, Navigation, Package, ChevronUp, ChevronDown, ChevronsUpDown, Users, Truck, Container, Building2, Check, ArrowRight, AlertTriangle, X, Download, FileUp, Sparkles, Trash2 } from 'lucide-react';
+import { Plus, Search, MapPin, Navigation, Package, ChevronUp, ChevronDown, ChevronsUpDown, Users, Truck, Container, Building2, Check, ArrowRight, AlertTriangle, X, Download, Trash2 } from 'lucide-react';
 import { format, startOfDay, startOfWeek, startOfMonth, addDays, addMonths } from 'date-fns';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import DateTimePicker from '../components/DateTimePicker';
@@ -151,13 +151,11 @@ function validateLoad(form) {
   return x;
 }
 
-export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers: brokersIn, title, startImport }) {
+export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, brokers, title }) {
   const isEdit = !!load?._id;
   const isMobile = useIsMobile();
   const { company } = useAuth();
   const factoringOn = !!company?.factoring?.enabled;
-  const [addedBrokers, setAddedBrokers] = useState([]);
-  const brokers = [...brokersIn, ...addedBrokers];
   const [form, setForm] = useState({
     status: 'Pending', loadNumber: '',
     driver: '', truck: '', trailer: '', broker: '',
@@ -212,64 +210,6 @@ export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, b
   };
 
   const [milesEdited, setMilesEdited] = useState(!!load?.miles);
-
-  // ── Fill the form from a rate confirmation PDF (the PDF is attached to the load when it's saved) ──
-  const fileRef = React.useRef(null);
-  const [ratecon, setRatecon] = useState(null);        // the File, attached after saving
-  const [reading, setReading] = useState(false);
-  const [imported, setImported] = useState(null);      // { filled: [...], missing: [...], broker: {...} }
-  useEffect(() => { if (startImport && !isEdit) setTimeout(() => fileRef.current?.click(), 150); }, [startImport, isEdit]);
-
-  const toLocal = d => (d?.date ? `${d.date}T${d.time || '08:00'}` : '');
-  const importRatecon = async file => {
-    if (!file) return;
-    setReading(true);
-    try {
-      const { data } = await loadsApi.readRatecon(file);
-      const f = data.fields || {};
-      const next = {};
-      const filled = [], missing = [];
-      const take = (key, value, label) => { if (value !== null && value !== undefined && value !== '') { next[key] = String(value); filled.push(label); } else missing.push(label); };
-      take('rate', f.rate, 'rate');
-      take('brokerRef', f.reference, 'broker’s load #');
-      take('pickup.address', f.pickupAddress, 'pickup address');
-      take('pickup.city', f.pickupCity, 'pickup city');
-      take('pickup.state', f.pickupState, 'pickup state');
-      if (f.pickupZip) next['pickup.zip'] = f.pickupZip;
-      take('pickup.scheduledTime', toLocal(f.pickupDate), 'pickup date');
-      take('delivery.address', f.deliveryAddress, 'delivery address');
-      take('delivery.city', f.deliveryCity, 'delivery city');
-      take('delivery.state', f.deliveryState, 'delivery state');
-      if (f.deliveryZip) next['delivery.zip'] = f.deliveryZip;
-      take('delivery.scheduledTime', toLocal(f.deliveryDate), 'delivery date');
-      if (f.miles) { next.miles = String(f.miles); setMilesEdited(true); }
-      if (f.commodity) next.commodity = f.commodity;
-      if (f.weight) next.weight = String(f.weight);
-      if (f.notes) next.notes = [form.notes, f.notes].filter(Boolean).join('\n');
-      if (data.broker) { next.broker = data.broker._id; filled.push('broker'); }
-      setForm(prev => ({ ...prev, ...next }));
-      setErrors({});
-      setRatecon(file);
-      const noTime = [f.pickupDate, f.deliveryDate].some(d => d && !d.time);
-      setImported({ filled, missing: missing.filter(m => !filled.includes(m)), broker: data.broker ? null : (f.brokerName ? { name: f.brokerName, phone: f.brokerPhone, email: f.brokerEmail, mc: f.brokerMC } : null), noTime, readable: data.readable });
-      if (!data.readable) toast.error('That PDF has no readable text (probably a scan). Fill the load in by hand; it will still be attached.');
-    } catch (err) {
-      toast.error(apiError(err, 'We couldn’t read that rate confirmation.'));
-    } finally { setReading(false); if (fileRef.current) fileRef.current.value = ''; }
-  };
-
-  // Add the broker the rate confirmation named, then pick it
-  const addImportedBroker = async () => {
-    const b = imported?.broker;
-    if (!b?.name) return;
-    try {
-      const { data } = await brokersApi.create({ name: b.name, phone: b.phone || undefined, email: b.email || undefined, mcNumber: b.mc ? `MC-${b.mc}` : undefined });
-      setAddedBrokers(list => [...list, data]);
-      setForm(f => ({ ...f, broker: data._id }));
-      setImported(i => ({ ...i, broker: null, filled: [...i.filled, 'broker'] }));
-      toast.success(`${data.name} added to your brokers`);
-    } catch (err) { toast.error(apiError(err, 'Couldn’t add the broker.')); }
-  };
 
   // ── Extra charges ──
   const setExtra = (i, k, v) => {
@@ -330,13 +270,6 @@ export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, b
         delivery: { address: form['delivery.address'], city: form['delivery.city'].trim(), state: form['delivery.state'].trim().toUpperCase(), zip: form['delivery.zip'].trim().toUpperCase(), scheduledTime: form['delivery.scheduledTime'] ? new Date(form['delivery.scheduledTime']).toISOString() : null },
       };
       const res = isEdit ? await loadsApi.update(load._id, payload) : await loadsApi.create(payload);
-      // Attach the rate confirmation the form was filled from
-      if (!isEdit && ratecon && res?.data?._id) {
-        const fd = new FormData();
-        fd.append('document', ratecon);
-        fd.append('type', 'Ratecon');
-        await loadsApi.uploadDoc(res.data._id, fd).catch(() => toast.error('The load was saved, but the rate confirmation couldn’t be attached. Upload it on the load page.'));
-      }
       toast.success(isEdit ? 'Load updated' : 'Load created');
       window.dispatchEvent(new Event(LOADS_CHANGED)); // reminders, lists and the calendar refresh
       onSaved(res?.data); onClose();
@@ -357,40 +290,6 @@ export function LoadModal({ load, onClose, onSaved, drivers, trucks, trailers, b
         </div>
 
         <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-
-          {!isEdit && (
-            <div className={`rc-import${imported ? ' is-done' : ''}`}>
-              <input ref={fileRef} type="file" accept="application/pdf,.pdf" hidden onChange={e => importRatecon(e.target.files?.[0])} />
-              {!imported ? (
-                <>
-                  <span className="rc-icon"><Sparkles size={16} /></span>
-                  <span className="rc-text"><strong>Have the rate confirmation?</strong><small>We’ll read the PDF and fill in this form. You check it before saving, and the PDF is attached to the load.</small></span>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => fileRef.current?.click()} disabled={reading}>
-                    {reading ? <div className="spinner" /> : <FileUp size={14} />} {reading ? 'Reading…' : 'Fill from PDF'}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span className="rc-icon"><Check size={16} /></span>
-                  <span className="rc-text">
-                    <strong>Filled {imported.filled.length} detail{imported.filled.length === 1 ? '' : 's'} from {ratecon?.name || 'the rate confirmation'}</strong>
-                    <small>
-                      {imported.missing.length ? `Not found: ${imported.missing.join(', ')}. ` : ''}
-                      {imported.noTime ? 'No appointment time was found, so 8:00 AM was used. ' : ''}
-                      Please check everything before saving.
-                    </small>
-                    {imported.broker && (
-                      <span className="rc-broker">
-                        Broker “{imported.broker.name}” isn’t in your list.
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={addImportedBroker}><Plus size={13} /> Add broker</button>
-                      </span>
-                    )}
-                  </span>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => fileRef.current?.click()} disabled={reading}>Use another PDF</button>
-                </>
-              )}
-            </div>
-          )}
 
           {missing.length > 0 && (
             <div className="setup-banner" role="note">
@@ -817,9 +716,6 @@ export default function Loads() {
           <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginTop: 4 }}>{loads.length} load{loads.length === 1 ? '' : 's'} in total</p>
         </div>
         <div className="lf-add">
-        <button className="btn btn-secondary" style={isMobile ? { flex: 1, justifyContent: 'center' } : {}} onClick={() => setShowModal('import')} title="Read a rate confirmation PDF and fill in the load">
-          <FileUp size={16} /> From rate confirmation
-        </button>
         <button className="btn btn-primary" style={isMobile ? { flex: 1, justifyContent: 'center' } : {}} onClick={() => setShowModal(true)}>
           <Plus size={16} /> Add Load
         </button>
@@ -968,7 +864,7 @@ export default function Loads() {
       )}
 
       {showModal && (
-        <LoadModal load={null} startImport={showModal === 'import'} drivers={drivers} trucks={trucks} trailers={trailers} brokers={brokers}
+        <LoadModal load={null} drivers={drivers} trucks={trucks} trailers={trailers} brokers={brokers}
           onClose={() => setShowModal(false)} onSaved={() => { fetchLoads(); brokersApi.getAll().then(r => setBrokers(r.data)).catch(() => {}); }} />
       )}
     </div>

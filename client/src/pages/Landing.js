@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight, Package, FileText, Receipt, Truck, BarChart3, Smartphone,
   ShieldCheck, Lock, KeyRound, FolderLock, Route, MapPin, CalendarClock,
+  CalendarRange, BellRing, Timer, Landmark, UsersRound, Check, Mail, ChevronDown,
 } from 'lucide-react';
 import TopographicBackground from '../components/TopographicBackground';
 import { LogoMark, Wordmark } from '../components/Brand';
@@ -10,31 +11,32 @@ import { useAuth } from '../auth/AuthContext';
 import './landing.css';
 import useDocumentTitle from '../utils/useDocumentTitle';
 
-const STATUSES = [
-  ['Pending', 'var(--yellow)', 'Booked and waiting for pickup'],
-  ['In Transit', 'var(--blue)', 'On the road'],
-  ['Delivered', 'var(--green)', 'Dropped, paperwork in'],
-  ['Invoiced', 'var(--accent)', 'Invoice sent to the broker'],
-  ['Paid', 'var(--green)', 'Money in the bank'],
-];
-
 const FEATURES = [
   {
-    icon: Package, title: 'Loads, start to finish',
-    body: 'Pickup and delivery addresses, appointment times, rate, commodity and weight. Miles are worked out from the addresses, and rate per mile follows.',
-    wide: true,
+    icon: Package, title: 'Loads, start to finish', chip: true, wide: true,
+    body: 'Pickup and delivery, appointment times, rate, commodity and weight. Miles are worked out from the addresses, and rate per mile follows.',
   },
-  { icon: FileText, title: 'Paperwork on the load', body: 'Attach BOLs, rate confirmations, lumper receipts and detention slips. Preview them right in the app, named by broker and date.' },
-  { icon: Receipt, title: 'Invoices in one click', body: 'A clean PDF invoice with your company header and MC number. The load moves to Invoiced on its own.' },
-  { icon: Truck, title: 'Fleet and compliance', body: 'Drivers, trucks, trailers and brokers in one list, with CDL, insurance and registration expiry dates where you can see them.' },
+  { icon: CalendarRange, title: 'Calendar and timeline', body: 'See the week at a glance, or a timeline lane for every driver or truck, so double bookings stand out.' },
+  { icon: Timer, title: 'Detention, counted for you', body: 'Arrive and leave times at each stop give you time on site. Past your free time it’s billed at your hourly rate.' },
+  { icon: Landmark, title: 'Factoring ready', body: 'Assign invoices to your factoring company, and the invoice tells the broker where to send payment.' },
+  { icon: Truck, title: 'Fleet and compliance', body: 'Drivers, trucks, trailers and brokers in one list, with CDL, insurance and registration expiry dates in plain sight.' },
+  { icon: BellRing, title: 'Gentle reminders', body: 'A one-tap nudge when a load’s trip hasn’t been updated, so the board stays true without chasing anyone.' },
+  { icon: UsersRound, title: 'Bring your team', body: 'Invite your dispatcher or office help. Everyone works on the same loads, and only the owner changes company settings.' },
   { icon: Smartphone, title: 'Made for the phone too', body: 'Add a load from the truck stop. The whole app works on a phone, with a quick add button always in reach.' },
-  { icon: BarChart3, title: 'Know your numbers', body: 'Revenue by week or month, by driver and by broker. Rate per mile, what’s still owed, and a CSV export for your accountant.', full: true },
+  { icon: BarChart3, title: 'Know your numbers', full: true, body: 'Revenue by week or month, by driver and by broker. Rate per mile, what’s still owed, and a CSV export for your accountant.' },
 ];
 
 const STEPS = [
   ['Create your company account', 'Your name, your company and a password. You get a private workspace that only your company can see.'],
   ['Add your fleet', 'Enter your drivers, trucks, trailers and the brokers you haul for. It takes a few minutes, once.'],
-  ['Book loads and get paid', 'Log each load, attach the paperwork, send the invoice and mark it paid when the money lands.'],
+  ['Book loads and get paid', 'Log each load, update the trip as it rolls, send the packet and mark it paid when the money lands.'],
+];
+
+const FAQ = [
+  ['Do I have to move everything over at once?', 'No. Start with the next load you book. Add drivers, trucks and brokers as they come up, and older loads whenever you have a quiet hour.'],
+  ['I use a factoring company. Does that work?', 'Yes. Add your factoring company in Settings and mark which invoices are assigned. The invoice tells the broker to remit payment to them, and the packet is in the order factors expect.'],
+  ['Can my dispatcher use it too?', 'Yes. Invite people from Settings with their email. They see and work on the same loads and invoices. Company settings stay with the owner.'],
+  ['Does it work on my phone?', 'Every page works on a phone browser. Add a load, update the trip or open a BOL from the cab.'],
 ];
 
 const SECURITY = [
@@ -90,9 +92,88 @@ function HeroMock() {
   );
 }
 
+function LoadVisual() {
+  const fields = [['Broker', 'Summit Freight LLC'], ['Rate', '$3,450.00'], ['Pickup', 'Chicago, IL · Tue 8:00 AM'], ['Delivery', 'Dallas, TX · Wed 2:00 PM']];
+  return (
+    <div className="lp-vis lp-vis-rc" aria-hidden="true">
+      <ul className="lp-rc-fields">
+        {fields.map(([k, v], i) => (
+          <li key={k} style={{ '--i': i }}><small>{k}</small><span>{v}</span></li>
+        ))}
+      </ul>
+      <div className="lp-rc-calc"><Route size={14} /><span className="lp-mono">967 mi</span><span>worked out</span><span className="lp-mono lp-rc-rpm">$3.57 / mi</span></div>
+    </div>
+  );
+}
+
+function TripVisual() {
+  const steps = [
+    ['Booked', 'Mon 4:12 PM', null],
+    ['At shipper', 'Tue 7:42 AM', 'On time'],
+    ['Loaded & rolling', 'Tue 11:10 AM', '3h 28m on site'],
+    ['At receiver', 'Wed 1:55 PM', 'On time'],
+    ['Delivered', 'Wed 3:20 PM', null],
+  ];
+  return (
+    <div className="lp-vis lp-vis-trip" aria-hidden="true">
+      <ol className="lp-trip">
+        {steps.map(([name, time, note], i) => (
+          <li key={name} style={{ '--i': i }}>
+            <span className="lp-trip-dot" />
+            <strong>{name}</strong>
+            <span className="lp-mono">{time}</span>
+            {note && <em>{note}</em>}
+          </li>
+        ))}
+      </ol>
+      <div className="lp-trip-det"><Timer size={14} /><span>Detention at shipper</span><span className="lp-mono">1h 30m · $75.00</span></div>
+    </div>
+  );
+}
+
+function PacketVisual() {
+  const pages = ['Lumper receipt', 'Bill of lading', 'Rate confirmation', 'Invoice TF-00128']; // back to front
+  return (
+    <div className="lp-vis lp-vis-pk" aria-hidden="true">
+      <div className="lp-pk-stack">
+        {pages.map((p, i) => <div key={p} className="lp-pk-page" style={{ '--i': i }}><FileText size={13} />{p}</div>)}
+      </div>
+      <div className="lp-pk-mail">
+        <div><Mail size={14} /><span>To</span>billing@summitfreight.example</div>
+        <div><Landmark size={14} /><span>Remit to</span>Your factoring company</div>
+      </div>
+    </div>
+  );
+}
+
+const FLOW = [
+  ['01', 'Book the load', 'Enter the broker, rate and stops. Miles and rate per mile are worked out for you, and the rate con goes on the load.', LoadVisual],
+  ['02', 'Follow the trip', 'One tap at each stop. TruckFlow notes whether you were on time and how long you waited.', TripVisual],
+  ['03', 'Send the packet', 'Invoice, rate con, BOL and receipts merged into one PDF, emailed to the broker from the app.', PacketVisual],
+];
+
+// Fade sections in as they scroll into view. Content stays visible without JS or with reduced motion.
+function useReveal() {
+  const ref = useRef(null);
+  useEffect(() => {
+    const root = ref.current;
+    if (!root || !('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const items = root.querySelectorAll('[data-reveal]');
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(e => { if (e.isIntersecting) { e.target.classList.add('is-in'); io.unobserve(e.target); } });
+    }, { rootMargin: '0px 0px -10% 0px', threshold: 0.12 });
+    root.classList.add('lp-reveal-on');
+    items.forEach(el => io.observe(el));
+    return () => io.disconnect();
+  }, []);
+  return ref;
+}
+
 export default function Landing() {
   const { status } = useAuth();
   const signedIn = status === 'in';
+
+  const revealRef = useReveal();
 
   useDocumentTitle('Fleet management for small carriers');
 
@@ -101,7 +182,7 @@ export default function Landing() {
     : <Link to="/signup" className="lp-btn lp-btn-gold">Create your company account<ArrowRight size={16} /></Link>;
 
   return (
-    <div className="lp">
+    <div className="lp" ref={revealRef}>
       <TopographicBackground forceDark />
       <a href="#main" className="lp-skip">Skip to content</a>
 
@@ -112,9 +193,10 @@ export default function Landing() {
             <Wordmark size={25} />
           </Link>
           <div className="lp-links">
+            <a href="#workflow">How it works</a>
             <a href="#features">Features</a>
-            <a href="#how">How it works</a>
             <a href="#security">Security</a>
+            <a href="#faq">FAQ</a>
           </div>
           <div className="lp-nav-cta">
             {signedIn ? (
@@ -136,32 +218,37 @@ export default function Landing() {
             <div className="lp-eyebrow">For owner-operators and small carriers</div>
             <h1 className="lp-h1"><span>Every mile,</span><span className="lp-gold">accounted for.</span></h1>
             <p className="lp-lede">
-              TruckFlow keeps your loads, drivers, equipment, paperwork and invoices in one quiet place, from the rate confirmation to the day you get paid.
+              TruckFlow tracks each trip stop by stop, counts your detention, and sends the invoice packet when it’s delivered. Loads, drivers, paperwork and pay in one quiet place.
             </p>
             <div className="lp-ctas">
               {primaryCta}
               {!signedIn && <Link to="/login" className="lp-btn lp-btn-ghost">Sign in</Link>}
             </div>
             <ul className="lp-proof">
-              <li><Lock size={14} />Private workspace for your company</li>
+              <li><Timer size={14} />Detention counted for you</li>
+              <li><Lock size={14} />Private to your company</li>
               <li><Smartphone size={14} />Works on your phone</li>
             </ul>
           </div>
           <HeroMock />
         </section>
 
-        {/* Load lifecycle */}
-        <section className="lp-section lp-pipeline" aria-labelledby="pipe-h">
-          <div className="lp-sec-head">
-            <div className="lp-eyebrow">One board for every load</div>
-            <h2 id="pipe-h" className="lp-h2">See where every load stands.</h2>
+        {/* Workflow */}
+        <section id="workflow" className="lp-section" aria-labelledby="flow-h">
+          <div className="lp-sec-head" data-reveal>
+            <div className="lp-eyebrow">How a load moves</div>
+            <h2 id="flow-h" className="lp-h2">From booked to paid, <span className="lp-gold">all in one place.</span></h2>
+            <p className="lp-sub">What you enter when you book the load carries through to the trip, the invoice and the payment.</p>
           </div>
-          <ol className="lp-stages">
-            {STATUSES.map(([name, color, sub]) => (
-              <li key={name}>
-                <span className="lp-stage-dot" style={{ background: color, boxShadow: `0 0 14px ${color}` }} />
-                <strong>{name}</strong>
-                <span>{sub}</span>
+          <ol className="lp-flow">
+            {FLOW.map(([n, title, body, Visual]) => (
+              <li key={n} className="lp-flow-card" data-reveal>
+                <Visual />
+                <div className="lp-flow-copy">
+                  <span className="lp-flow-n lp-mono">{n}</span>
+                  <h3>{title}</h3>
+                  <p>{body}</p>
+                </div>
               </li>
             ))}
           </ol>
@@ -169,18 +256,18 @@ export default function Landing() {
 
         {/* Features */}
         <section id="features" className="lp-section" aria-labelledby="feat-h">
-          <div className="lp-sec-head">
+          <div className="lp-sec-head" data-reveal>
             <div className="lp-eyebrow">What’s inside</div>
             <h2 id="feat-h" className="lp-h2">Everything a small fleet runs on.</h2>
             <p className="lp-sub">No spreadsheets passed around, no folders of PDFs on the dashboard of the truck.</p>
           </div>
           <div className="lp-bento">
-            {FEATURES.map(({ icon: Icon, title, body, wide, full }) => (
-              <article key={title} className={`lp-card${wide ? ' is-wide' : ''}${full ? ' is-full' : ''}`}>
+            {FEATURES.map(({ icon: Icon, title, body, wide, full, chip }) => (
+              <article key={title} data-reveal className={`lp-card${wide ? ' is-wide' : ''}${full ? ' is-full' : ''}`}>
                 <span className="lp-icon"><Icon size={19} strokeWidth={1.8} /></span>
                 <h3>{title}</h3>
                 <p>{body}</p>
-                {title === 'Loads, start to finish' && (
+                {chip && (
                   <div className="lp-load-chip" aria-hidden="true">
                     <span><MapPin size={13} />Chicago, IL</span>
                     <Route size={14} className="lp-chip-route" />
@@ -197,13 +284,13 @@ export default function Landing() {
 
         {/* How it works */}
         <section id="how" className="lp-section" aria-labelledby="how-h">
-          <div className="lp-sec-head">
+          <div className="lp-sec-head" data-reveal>
             <div className="lp-eyebrow">Getting started</div>
             <h2 id="how-h" className="lp-h2">Up and running before your next pickup.</h2>
           </div>
           <ol className="lp-steps">
             {STEPS.map(([title, body], i) => (
-              <li key={title}>
+              <li key={title} data-reveal>
                 <span className="lp-step-n">{i + 1}</span>
                 <h3>{title}</h3>
                 <p>{body}</p>
@@ -214,14 +301,14 @@ export default function Landing() {
 
         {/* Security */}
         <section id="security" className="lp-section lp-security" aria-labelledby="sec-h">
-          <div className="lp-sec-head">
+          <div className="lp-sec-head" data-reveal>
             <div className="lp-eyebrow">Security</div>
             <h2 id="sec-h" className="lp-h2">Your company’s data stays yours.</h2>
             <p className="lp-sub">Rates, customers and driver details are the business. TruckFlow is built so they stay private.</p>
           </div>
           <div className="lp-sec-grid">
             {SECURITY.map(([Icon, title, body]) => (
-              <div key={title} className="lp-sec-item">
+              <div key={title} className="lp-sec-item" data-reveal>
                 <span className="lp-icon"><Icon size={18} strokeWidth={1.8} /></span>
                 <div>
                   <h3>{title}</h3>
@@ -232,8 +319,24 @@ export default function Landing() {
           </div>
         </section>
 
+        {/* FAQ */}
+        <section id="faq" className="lp-section lp-faq-sec" aria-labelledby="faq-h">
+          <div className="lp-sec-head" data-reveal>
+            <div className="lp-eyebrow">Questions</div>
+            <h2 id="faq-h" className="lp-h2">Before you switch.</h2>
+          </div>
+          <div className="lp-faq" data-reveal>
+            {FAQ.map(([q, a]) => (
+              <details key={q}>
+                <summary>{q}<ChevronDown size={18} /></summary>
+                <p>{a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
         {/* Final call to action */}
-        <section className="lp-final" aria-labelledby="final-h">
+        <section className="lp-final" aria-labelledby="final-h" data-reveal>
           <h2 id="final-h" className="lp-h2">Run the whole fleet <span className="lp-gold">from one place.</span></h2>
           <p className="lp-sub">Set up your company in a minute. Bring your loads over at your own pace.</p>
           <div className="lp-ctas" style={{ justifyContent: 'center' }}>{primaryCta}</div>

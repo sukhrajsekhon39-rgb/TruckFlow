@@ -116,8 +116,6 @@ export const loadsApi = {
   deleteDoc: (id, docId) => api.delete(`/loads/${id}/documents/${docId}`),
   // The trip moves on: { stage, at? } or exact { times, stage?, status? }
   progress: (id, data) => api.post(`/loads/${id}/progress`, data).then(changed),
-  // Read a rate confirmation PDF and get suggested load details (saves nothing)
-  readRatecon: (file) => { const fd = new FormData(); fd.append('document', file); return api.post('/loads/ratecon', fd, { headers: { 'Content-Type': 'multipart/form-data' } }); },
 };
 
 export const driversApi = {

@@ -1436,13 +1436,7 @@ th[style*="right"] .th-sort { flex-direction: row; }
 .page-loader { animation: loaderLate 0.01s linear 0.3s backwards; }
 @keyframes loaderLate { from { visibility: hidden; } to { visibility: hidden; } }
 
-/* ── Load form: rate confirmation import, extra charges ── */
-.rc-import { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--accent-dim); border: 1px dashed var(--accent-border); }
-.rc-import.is-done { border-style: solid; }
-.rc-icon { flex: none; width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: var(--accent); background: rgba(10,10,11,.25); border: 1px solid var(--accent-border); }
-.rc-text { flex: 1 1 260px; display: flex; flex-direction: column; gap: 3px; font-size: 14px; }
-.rc-text small { color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
-.rc-broker { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; font-size: 13px; color: var(--text-primary); }
+/* ── Load form: extra charges ── */
 .xc { display: flex; flex-direction: column; gap: 8px; }
 .xc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
 .xc-total { font-size: 13.5px; color: var(--text-secondary); }

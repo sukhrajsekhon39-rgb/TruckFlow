@@ -10,7 +10,6 @@ const Truck = require('../models/Truck');
 const Trailer = require('../models/Trailer');
 const Broker = require('../models/Broker');
 const { cleanBody, isId, escapeRegex, serverError } = require('../utils/security');
-const { parseRatecon } = require('../utils/parseRatecon');
 
 const router = express.Router();
 const STATUSES = ['Pending', 'In Transit', 'Delivered', 'Invoiced', 'Paid'];
@@ -246,46 +245,6 @@ router.post('/:id/progress', async (req, res) => {
     }
     await load.save();
     res.json(await load.populate(POPULATE));
-  } catch (err) { fail(res, err); }
-});
-
-// POST /ratecon: read a rate confirmation PDF and suggest the load's details (nothing is saved)
-const rateconUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024, files: 1 },
-  fileFilter: (req, file, cb) => {
-    const ok = file.mimetype === 'application/pdf' && /\.pdf$/i.test(file.originalname || '');
-    cb(ok ? null : Object.assign(new Error('Upload the rate confirmation as a PDF.'), { status: 400 }), ok);
-  },
-});
-const squash = v => String(v || '').toLowerCase().replace(/\b(llc|inc|corp|co|ltd|logistics|transport|transportation|freight|brokerage|group|services)\b/g, '').replace(/[^a-z0-9]/g, '');
-
-router.post('/ratecon', (req, res, next) => {
-  rateconUpload.single('document')(req, res, err => {
-    if (err) return res.status(400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Files can be up to 15 MB.' : err.message });
-    next();
-  });
-}, async (req, res) => {
-  try {
-    if (!req.file) return res.status(400).json({ error: 'Choose a PDF.' });
-    let found;
-    try { found = await parseRatecon(req.file.buffer); }
-    catch { return res.status(422).json({ error: 'We couldn’t read that PDF. If it’s a scan or photo, fill the load in by hand.' }); }
-
-    // Match the broker to one the company already has (by MC number, then by name)
-    const brokers = await Broker.find({ company: req.companyId }, 'name mcNumber').lean();
-    const mc = String(found.brokerMC || '').replace(/\D/g, '');
-    const name = squash(found.brokerName);
-    const match = (mc && brokers.find(b => String(b.mcNumber || '').replace(/\D/g, '') === mc))
-      || (name.length >= 3 && brokers.find(b => { const n = squash(b.name); return n && (n.includes(name) || name.includes(n)); }))
-      || null;
-
-    const textFound = Object.values(found).some(v => v);
-    res.json({
-      fields: found,
-      broker: match ? { _id: match._id, name: match.name } : null,
-      readable: textFound,
-    });
   } catch (err) { fail(res, err); }
 });
 
