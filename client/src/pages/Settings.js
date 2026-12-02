@@ -275,7 +275,7 @@ function RemindersSection() {
     window.dispatchEvent(new Event(REMINDERS_TOGGLED));
   };
   return (
-    <Section icon={BellRing} title="Status reminders" sub="A gentle, one-click nudge as each trip moves along: at the shipper, loaded, at the receiver, delivered, and any detention to bill. Saved on this device.">
+    <Section icon={BellRing} title="Status reminders" sub="A gentle, one-click nudge as each trip moves along: at the shipper, loaded, at the receiver, delivered, and any detention to bill. Active loads still show in the corner when this is off. Saved on this device.">
       <label className="switch-row">
         <span>
           <strong>Remind me to update trip progress</strong>

@@ -44,6 +44,7 @@
 .snap-money-row:hover { border-color: color-mix(in srgb, var(--c) 45%, transparent); }
 .snap-money-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .snap-money-row.tone-blue { --c: var(--blue); }
+.snap-money-row.tone-green { --c: var(--green); }
 .snap-money-row.tone-red { --c: var(--red); }
 .snap-money-row.tone-muted { --c: var(--text-muted); }
 .snap-money-icon {

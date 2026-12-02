@@ -1,14 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { format, formatDistanceToNowStrict, isSameDay } from 'date-fns';
-import { MapPin, Flag, X, Check, ArrowRight, Undo2, ChevronUp, ChevronDown, Clock, Truck, Timer, PackageCheck } from 'lucide-react';
+import { addDays, format, formatDistanceToNowStrict, isSameDay, startOfDay } from 'date-fns';
+import { MapPin, Flag, X, Check, ArrowRight, Undo2, ChevronUp, ChevronDown, Clock, Truck, Timer, PackageCheck, UserX } from 'lucide-react';
 import { loadsApi, apiError } from '../utils/api';
 import { useAuth } from '../auth/AuthContext';
 import DateTimePicker from './DateTimePicker';
-import { stageOf, STAGE_INFO, GRACE_MIN, detentionFor, fmtDur, money } from '../utils/loadMeta';
+import { STAGES, stageOf, nextStage, stepTime, dwell, STAGE_INFO, GRACE_MIN, detentionFor, fmtDur, money } from '../utils/loadMeta';
 import './reminders.css';
 
+// Trip reminders and active loads, in one stack in the corner.
+//
 // Trip reminders: a gentle, one-click nudge to keep each load's progress up to date.
 //   pickup appointment passed  → "At the shipper?"
 //   at the shipper a while     → "Loaded and rolling?"
@@ -20,10 +22,11 @@ import './reminders.css';
 
 const REFRESH_MS = 3 * 60 * 1000;
 const TICK_MS = 30 * 1000;
-const RECENT_DAYS = 3;
+export const RECENT_DAYS = 3;
 const SNOOZE_MS = 60 * 60 * 1000;
 const FOREVER = 8.64e15;
 const MIN = 60000;
+const DONE_MS = 9000;   // how long a finished step keeps its Undo
 
 export const LOADS_CHANGED = 'tf:loads-changed';
 export const REMINDERS_TOGGLED = 'tf:reminders-toggled';
@@ -39,7 +42,7 @@ function jitter(id, kind, base, spread = 26) {
 const t = v => (v ? new Date(v) : null);
 
 // At most one reminder per load: the step it's waiting on
-function dueFor(l, now, invoiceSettings) {
+export function dueFor(l, now, invoiceSettings) {
   const stage = stageOf(l);
   const pu = t(l.pickup?.scheduledTime), de = t(l.delivery?.scheduledTime);
   const open = ['Pending', 'In Transit'].includes(l.status);
@@ -81,8 +84,125 @@ function findDue(loads, now, muted, invoiceSettings) {
 }
 
 const place = p => [p?.city, p?.state].filter(Boolean).join(', ');
+// ── Active loads: the loads that matter today, listed under the reminders ──
+//
+// A load is active when
+//   • its trip has started (at the shipper, loaded, at the receiver), or
+//   • it's booked and its pickup day has come. That's from midnight on the pickup day, or LEAD_HOURS
+//     before pickup if that's earlier (a 12:30 AM pickup shows up at 6:30 PM the evening before).
+//     A booked load with no pickup time uses its delivery time instead; with neither, it never shows.
+// It stops being active once it's delivered. A load whose next step is more than RECENT_DAYS late
+// was probably just never updated: it's counted as "behind" instead, the same rule the reminders use.
+
+const LEAD_HOURS = 6;
+
+
+// When a booked load comes onto the board
+function opensAt(l) {
+  const anchor = t(l.pickup?.scheduledTime) || t(l.delivery?.scheduledTime);
+  if (!anchor) return null;
+  return new Date(Math.min(+startOfDay(anchor), +anchor - LEAD_HOURS * 60 * MIN));
+}
+
+// 'active' | 'behind' | null
+function activeState(l, now, settings) {
+  if (!['Pending', 'In Transit'].includes(l.status)) return null;
+  const started = l.status === 'In Transit' || stageOf(l) !== 'Booked';
+  if (!started) {
+    const open = opensAt(l);
+    if (!open || now < open) return null;
+  }
+  const due = dueFor(l, now, settings);
+  if (due && due.kind !== 'detention' && now - due.at > RECENT_DAYS * 864e5) return 'behind';
+  return 'active';
+}
+
+// "45m", "3h 20m", "2d 4h"
+function span(minutes) {
+  const m = Math.max(0, Math.round(minutes));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60), r = m % 60;
+  if (h < 48) return r ? `${h}h ${r}m` : `${h}h`;
+  const d = Math.floor(h / 24), rh = h % 24;
+  return rh ? `${d}d ${rh}h` : `${d}d`;
+}
+
+function dayTime(d, now) {
+  const time = format(d, 'h:mm a');
+  if (isSameDay(d, now)) return `today ${time}`;
+  if (isSameDay(d, addDays(now, 1))) return `tomorrow ${time}`;
+  if (isSameDay(d, addDays(now, -1))) return `yesterday ${time}`;
+  return format(d, 'EEE MMM d, h:mm a');
+}
+
+// What the load is waiting on right now, in words. tone: 'ok' | 'soon' | 'late' | 'muted'
+function milestone(l, now, settings) {
+  const stage = stageOf(l);
+  const free = (settings?.freeTimeHours ?? 2) * 60;
+
+  const appointment = (stop, noun) => {
+    const at = t(stop?.scheduledTime);
+    if (!at) return { label: `No ${noun} time set`, detail: 'Add it on the load to track on-time', tone: 'muted' };
+    const mins = (at - now) / MIN;
+    if (mins > 0) return { label: `${noun[0].toUpperCase() + noun.slice(1)} ${dayTime(at, now)}`, detail: `in ${span(mins)}`, tone: mins <= 120 ? 'soon' : 'ok' };
+    const late = -mins;
+    if (late <= GRACE_MIN) return { label: `${noun[0].toUpperCase() + noun.slice(1)} was ${dayTime(at, now)}`, detail: `On time until ${format(new Date(+at + GRACE_MIN * MIN), 'h:mm a')}`, tone: 'soon' };
+    return { label: `${noun[0].toUpperCase() + noun.slice(1)} was ${dayTime(at, now)}`, detail: `No arrival recorded · ${span(late)} ago`, tone: 'late' };
+  };
+
+  const atStop = (stop, who) => {
+    const since = t(stop?.actualTime);
+    if (!since) return { label: `At the ${who}`, detail: '', tone: 'ok' };
+    const appt = t(stop?.scheduledTime);
+    const sinceLabel = `At the ${who} since ${format(since, isSameDay(since, now) ? 'h:mm a' : 'EEE h:mm a')}`;
+    // Early for the appointment: waiting time isn't counted until the appointment
+    if (appt && now < appt) return { label: sinceLabel, detail: `Early · appointment ${format(appt, 'h:mm a')}`, tone: 'ok' };
+    const on = dwell({ ...stop, departedAt: now.toISOString() }) ?? 0;
+    const over = on - free;
+    return {
+      label: sinceLabel,
+      detail: over > 0 ? `${span(on)} on site · ${span(over)} into detention`
+        : -over < 1 ? `${span(on)} on site · free time ends now` : `${span(on)} on site · free time ends in ${span(-over)}`,
+      tone: over > 0 ? 'late' : 'ok',
+    };
+  };
+
+  switch (stage) {
+    case 'Booked': return l.pickup?.scheduledTime || !l.delivery?.scheduledTime ? appointment(l.pickup, 'pickup') : appointment(l.delivery, 'delivery');
+    case 'At pickup': return atStop(l.pickup, 'shipper');
+    case 'En route': return appointment(l.delivery, 'delivery');
+    case 'At delivery': return atStop(l.delivery, 'receiver');
+    default: return { label: 'Delivered', detail: '', tone: 'ok' };
+  }
+}
+
+// The time a card sorts by: whatever it's waiting on next
+function sortKey(l) {
+  const stage = stageOf(l);
+  const pick = stage === 'Booked' ? (l.pickup?.scheduledTime || l.delivery?.scheduledTime)
+    : stage === 'At pickup' ? l.pickup?.actualTime
+      : stage === 'En route' ? l.delivery?.scheduledTime
+        : l.delivery?.actualTime;
+  return pick ? +new Date(pick) : Infinity;
+}
+
+function Track({ load }) {
+  const ci = STAGES.indexOf(stageOf(load));
+  return (
+    <ol className="al-track" aria-label={`Trip: ${STAGE_INFO[stageOf(load)].label}`}>
+      {STAGES.map((st, i) => (
+        <li key={st} className={i < ci ? 'is-done' : i === ci ? 'is-current' : ''}>
+          <span className="al-track-dot" />
+          <span className="al-track-label">{STAGE_INFO[st].short}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+
 const when = (d, now) => (isSameDay(d, now) ? format(d, 'h:mm a') : format(d, 'EEE h:mm a'));
-const snapshot = l => ({
+export const snapshot = l => ({
   stage: stageOf(l), status: l.status,
   times: {
     pickupArrived: l.pickup?.actualTime || null, pickupDeparted: l.pickup?.departedAt || null,
@@ -228,6 +348,116 @@ function ReminderCard({ item, now, state, settings, onStep, onDetention, onUndo,
   );
 }
 
+// An active load: one line in the stack, or opened into a card
+function ActiveCard({ load: l, now, settings, state, open, onOpen, onClose, onStep, onUndo }) {
+  const [earlier, setEarlier] = useState(false);
+  const [time, setTime] = useState('');
+  const stage = stageOf(l);
+  useEffect(() => { setEarlier(false); }, [stage]);
+  const next = nextStage(l);
+  const m = milestone(l, now, settings);
+  const saving = state?.phase === 'saving';
+  const tone = m.tone === 'late' ? 'late' : m.tone === 'soon' ? 'gold' : stage === 'Booked' ? 'pickup' : 'delivery';
+  const Icon = stage === 'Booked' ? MapPin : stage === 'At delivery' ? Flag : Truck;
+  const route = <>{place(l.pickup) || 'Pickup'} <ArrowRight size={11} aria-hidden="true" className="rem-arrow" /> {place(l.delivery) || 'Delivery'}</>;
+  const eyebrow = stage === 'Booked'
+    ? (t(l.pickup?.scheduledTime) && now < t(l.pickup.scheduledTime) ? 'Picking up soon' : 'Pickup due')
+    : STAGE_INFO[stage].label;
+
+  if (state?.phase === 'done') {
+    return (
+      <div className="rem-card is-done" role="status">
+        <div className="rem-done">
+          <span className="rem-done-icon"><Check size={15} strokeWidth={2.4} /></span>
+          <div className="rem-done-text">
+            <strong><span className="mono">{l.loadNumber}</span> · {state.label}</strong>
+            {state.stage === 'Delivered' && <Link to={`/loads/${l._id}`} className="rem-link">Ready to invoice <ArrowRight size={13} /></Link>}
+          </div>
+          <button type="button" className="rem-undo" onClick={() => onUndo(l)}><Undo2 size={13} /> Undo</button>
+        </div>
+      </div>
+    );
+  }
+
+  const saveEarlier = () => {
+    const at = new Date(time);
+    const prev = stepTime(l, stage);
+    if (isNaN(at)) return toast.error('Pick a date and time.');
+    if (at > new Date()) return toast.error('That time hasn’t happened yet.');
+    if (prev && at < prev) return toast.error(`That’s before the last step (${format(prev, 'EEE h:mm a')}).`);
+    onStep(l, next, at);
+  };
+
+  if (!open) {
+    return (
+      <div className={`rem-card is-${tone} is-compact`}>
+        <button type="button" className="rem-row" onClick={onOpen} aria-expanded="false">
+          <span className="rem-icon is-sm"><Icon size={13} strokeWidth={2} /></span>
+          <span className="rem-row-text">
+            <span className="rem-row-title"><span className="mono">{l.loadNumber}</span> · {route}</span>
+            <span className={`rem-row-sub${m.tone === 'late' ? ' is-late' : ''}`}>{m.label}{m.detail ? ` · ${m.detail}` : ''}</span>
+          </span>
+        </button>
+        {next && (
+          <button type="button" className="rem-quick" onClick={() => onStep(l, next)} disabled={saving} aria-label={`${l.loadNumber}: ${STAGE_INFO[next].action}`} title={STAGE_INFO[next].action}>
+            {saving ? <div className="spinner" /> : <Check size={14} strokeWidth={2.4} />}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const who = [l.driver?.name, l.truck?.unitNumber && `Truck ${l.truck.unitNumber}`].filter(Boolean).join(' · ');
+  return (
+    <div className={`rem-card is-${tone}`} role="group" aria-labelledby={`act-${l._id}`}>
+      <div className="rem-head">
+        <span className="rem-icon"><Icon size={16} strokeWidth={2} /></span>
+        <div className="rem-head-text">
+          <div className="rem-eyebrow">{eyebrow}</div>
+          <div className="rem-title" id={`act-${l._id}`}><span className="mono">{l.loadNumber}</span> · {route}</div>
+        </div>
+        <button type="button" className="rem-x" onClick={onClose} aria-label={`Collapse ${l.loadNumber}`} title="Collapse"><ChevronDown size={15} /></button>
+      </div>
+
+      <ol className="rem-track" aria-label={`Trip: ${STAGE_INFO[stage].label}`}>
+        {STAGES.map((st, i) => {
+          const ci = STAGES.indexOf(stage);
+          return (
+            <li key={st} className={i < ci ? 'is-done' : i === ci ? 'is-current' : ''}>
+              <span className="rem-track-dot" />
+              <span className="rem-track-label">{STAGE_INFO[st].short}</span>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className="rem-meta">
+        <span className="rem-next"><Clock size={12} /> <b>{m.label}</b>{m.detail && <em className={m.tone === 'late' ? 'is-late' : ''}>{m.detail}</em>}</span>
+        {who ? <span>{who}</span> : <Link to={`/loads/${l._id}`} className="rem-warn"><UserX size={12} /> No driver assigned</Link>}
+      </div>
+
+      {!earlier ? (
+        <div className="rem-actions">
+          {next && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => onStep(l, next)} disabled={saving}>
+              {saving ? <div className="spinner" /> : <Check size={14} />} {STAGE_INFO[next].action}
+            </button>
+          )}
+          {next && <button type="button" className="rem-text-btn" onClick={() => { setEarlier(true); setTime(format(new Date(), "yyyy-MM-dd'T'HH:mm")); }}>Earlier…</button>}
+          <Link to={`/loads/${l._id}`} className="rem-link">View load <ArrowRight size={13} /></Link>
+        </div>
+      ) : (
+        <div className="rem-actions rem-earlier">
+          <span className="rem-earlier-label">{STAGE_INFO[next].action} at</span>
+          <DateTimePicker value={time} onChange={setTime} clearable={false} compact />
+          <button type="button" className="btn btn-primary btn-sm" onClick={saveEarlier} disabled={saving}>Save</button>
+          <button type="button" className="rem-text-btn" onClick={() => setEarlier(false)}>Cancel</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Reminders() {
   const { user, company } = useAuth();
   const userId = user?.id;
@@ -236,8 +466,9 @@ export default function Reminders() {
   const [loads, setLoads] = useState([]);
   const [now, setNow] = useState(() => new Date());
   const [states, setStates] = useState({});
-  const [active, setActive] = useState(null);
-  const [minimized, setMinimized] = useState(() => sessionStorage.getItem('tf_reminders_min') === '1');
+  const [active, setActive] = useState(null);       // the card the user opened
+  // Minimized: '1' / '0' once the user chooses; until then it opens by itself only when a reminder needs them
+  const [minChoice, setMinChoice] = useState(() => sessionStorage.getItem('tf_reminders_min'));
   const [off, setOff] = useState(() => localStorage.getItem(remindersOffKey(userId)) === '1');
   const [muted, setMuted] = useState(() => {
     try {
@@ -257,16 +488,17 @@ export default function Reminders() {
     } catch { /* quiet */ }
   }, []);
 
+  // Active loads show even with reminders turned off, so this always runs
   useEffect(() => {
-    if (!userId || off) return;
+    if (!userId) return;
     fetchOpen();
-    const refresh = setInterval(fetchOpen, REFRESH_MS);
+    const refresh = setInterval(() => { loadsApi.list({ force: true }).then(() => fetchOpen()).catch(() => {}); }, REFRESH_MS);
     const tick = setInterval(() => setNow(new Date()), TICK_MS);
     const onFocus = () => { setNow(new Date()); fetchOpen(); };
     window.addEventListener('focus', onFocus);
     window.addEventListener(LOADS_CHANGED, fetchOpen);
     return () => { clearInterval(refresh); clearInterval(tick); window.removeEventListener('focus', onFocus); window.removeEventListener(LOADS_CHANGED, fetchOpen); };
-  }, [userId, off, fetchOpen]);
+  }, [userId, fetchOpen]);
 
   useEffect(() => {
     const sync = () => setOff(localStorage.getItem(remindersOffKey(userId)) === '1');
@@ -274,31 +506,49 @@ export default function Reminders() {
     return () => window.removeEventListener(REMINDERS_TOGGLED, sync);
   }, [userId]);
   useEffect(() => { try { localStorage.setItem(mutedKey, JSON.stringify(muted)); } catch {} }, [muted, mutedKey]);
-  useEffect(() => { try { sessionStorage.setItem('tf_reminders_min', minimized ? '1' : '0'); } catch {} }, [minimized]);
   useEffect(() => () => Object.values(doneTimers.current).forEach(clearTimeout), []);
+  const setMinimized = v => { const c = v ? '1' : '0'; setMinChoice(c); try { sessionStorage.setItem('tf_reminders_min', c); } catch {} };
 
-  const { items, older } = useMemo(() => findDue(loads, now, muted, settings), [loads, now, muted, settings]);
+  const { items, older } = useMemo(
+    () => (off ? { items: [], older: 0 } : findDue(loads, now, muted, settings)),
+    [off, loads, now, muted, settings]);
   const shown = useMemo(() => {
-    const doneKeys = Object.keys(states).filter(k => states[k].item && !items.some(i => i.key === k));
+    const doneKeys = Object.keys(states).filter(k => !k.startsWith('act:') && states[k].item && !items.some(i => i.key === k));
     return [...items, ...doneKeys.map(k => states[k].item)].sort((a, b) => a.at - b.at);
   }, [items, states]);
+
+  // Active loads not already shown as a reminder (a load just stepped here stays a moment for its Undo)
+  const activeLoads = useMemo(() => {
+    const withReminder = new Set(shown.map(i => i.load._id));
+    const list = loads.filter(l => activeState(l, now, settings) === 'active');
+    const byId = new Map(loads.map(l => [l._id, l]));
+    for (const [k, st] of Object.entries(states)) {
+      const id = k.slice(4);
+      if (k.startsWith('act:') && st.phase === 'done' && !list.some(l => l._id === id)) list.push(byId.get(id) || st.item.load);
+    }
+    return list.filter(l => !withReminder.has(l._id)).sort((a, b) => sortKey(a) - sortKey(b));
+  }, [loads, now, settings, shown, states]);
+  const activeTotal = useMemo(() => loads.filter(l => activeState(l, now, settings) === 'active').length, [loads, now, settings]);
 
   const mute = (key, until) => setMuted(m => ({ ...m, [key]: until }));
   const finish = (item, extra) => {
     setStates(s => ({ ...s, [item.key]: { ...s[item.key], phase: 'done', ...extra } }));
     window.dispatchEvent(new Event(LOADS_CHANGED));
-    doneTimers.current[item.key] = setTimeout(() => setStates(s => { const n = { ...s }; delete n[item.key]; return n; }), 9000);
+    doneTimers.current[item.key] = setTimeout(() => setStates(s => { const n = { ...s }; delete n[item.key]; return n; }), DONE_MS);
   };
   const fail = (item, err) => {
     setStates(s => { const n = { ...s }; delete n[item.key]; return n; });
     toast.error(apiError(err, 'Couldn’t update the load. Try again.'));
   };
+  // Put the server's copy of a load straight into the list, so nothing flickers while the list reloads
+  const patch = saved => { if (saved?._id) setLoads(ls => ls.map(x => (x._id === saved._id ? { ...x, ...saved } : x))); };
 
   const onStep = async (item, stage, at) => {
     const before = snapshot(item.load);
     setStates(s => ({ ...s, [item.key]: { phase: 'saving', before, item } }));
     try {
-      await loadsApi.progress(item.load._id, { stage, at: at ? new Date(at).toISOString() : undefined });
+      const { data } = await loadsApi.progress(item.load._id, { stage, at: at ? new Date(at).toISOString() : undefined });
+      patch(data);
       finish(item, { stage, label: STAGE_INFO[stage].done });
     } catch (err) { fail(item, err); }
   };
@@ -307,18 +557,22 @@ export default function Reminders() {
     setStates(s => ({ ...s, [item.key]: { phase: 'saving', before, item } }));
     const extras = [...before.extras, ...item.detention.map(([where, d]) => ({ type: 'Detention', amount: d.amount, note: `${fmtDur(d.billable)} past free time at ${where} (${fmtDur(d.minutes)} total)` }))];
     try {
-      await loadsApi.update(item.load._id, { extras });
+      const { data } = await loadsApi.update(item.load._id, { extras });
+      patch(data);
       finish(item, { label: 'Detention added to the invoice', detention: true });
     } catch (err) { fail(item, err); }
   };
   const onUndo = async item => {
     const st = states[item.key];
+    if (!st?.before) return;
     clearTimeout(doneTimers.current[item.key]);
     try {
-      if (st?.detention) await loadsApi.update(item.load._id, { extras: st.before.extras });
-      else await loadsApi.progress(item.load._id, { times: st.before.times, stage: st.before.stage, status: st.before.status });
+      const { data } = st.detention
+        ? await loadsApi.update(item.load._id, { extras: st.before.extras })
+        : await loadsApi.progress(item.load._id, { times: st.before.times, stage: st.before.stage, status: st.before.status });
+      patch(data);
       setStates(s => { const n = { ...s }; delete n[item.key]; return n; });
-      mute(item.key, Date.now() + SNOOZE_MS);
+      if (!item.key.startsWith('act:')) mute(item.key, Date.now() + SNOOZE_MS);
       window.dispatchEvent(new Event(LOADS_CHANGED));
       toast.success(`${item.load.loadNumber} is back as it was`);
     } catch (err) { toast.error(apiError(err)); }
@@ -326,19 +580,30 @@ export default function Reminders() {
   const onSnooze = item => { mute(item.key, Date.now() + SNOOZE_MS); toast(`We’ll check on ${item.load.loadNumber} again in an hour.`); };
   const onDismiss = item => mute(item.key, FOREVER);
 
-  if (!userId || off) return null;
-  const olderMuted = (muted.older || 0) > now;
-  if (!shown.length && (!older || olderMuted)) return null;
+  // Active loads use the same step / undo, keyed "act:<id>"
+  const actItem = l => ({ key: `act:${l._id}`, load: l });
+  const onActStep = (l, stage, at) => { if (states[`act:${l._id}`]?.phase !== 'saving') onStep(actItem(l), stage, at); };
+  const onActUndo = l => onUndo(actItem(l));
 
-  const openKey = shown.some(i => i.key === active) ? active : shown[0]?.key;
-  const count = shown.filter(i => states[i.key]?.phase !== 'done').length + (older > 0 && !olderMuted ? 1 : 0);
+  if (!userId) return null;
+  const olderMuted = (muted.older || 0) > now;
+  const showOlder = older > 0 && !olderMuted;
+  if (!shown.length && !activeLoads.length && !showOlder) return null;
+
+  const updates = shown.filter(i => states[i.key]?.phase !== 'done').length + (showOlder ? 1 : 0);
+  // Until the user chooses, it opens by itself only when a reminder needs them
+  const minimized = minChoice === '1' || (minChoice == null && updates === 0);
+  // One card open at a time: the one the user picked, else the first reminder (active loads start as one line each)
+  const openKey = [...shown.map(i => i.key), ...activeLoads.map(l => `act:${l._id}`)].includes(active) ? active : shown[0]?.key;
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const pillText = [activeTotal && plural(activeTotal, 'active load', 'active loads'), updates && plural(updates, 'update', 'updates')].filter(Boolean).join(' · ');
 
   if (minimized) {
     return (
-      <aside className="rem-stack is-min" aria-label="Trip reminders">
-        <button type="button" className="rem-pill" onClick={() => setMinimized(false)} aria-expanded="false">
+      <aside className="rem-stack is-min" aria-label="Active loads and trip updates">
+        <button type="button" className={`rem-pill${updates ? ' has-updates' : ''}`} onClick={() => setMinimized(false)} aria-expanded="false">
           <span className="rem-pill-dot" aria-hidden="true" />
-          {count} trip update{count === 1 ? '' : 's'}
+          {pillText}
           <ChevronUp size={14} />
         </button>
       </aside>
@@ -346,10 +611,10 @@ export default function Reminders() {
   }
 
   return (
-    <aside className="rem-stack" aria-label="Trip reminders" aria-live="polite">
+    <aside className="rem-stack" aria-label="Active loads and trip updates" aria-live="polite">
       <div className="rem-bar">
-        <span>Trip updates{count > 1 ? <> · <strong>{count}</strong></> : null}</span>
-        <button type="button" className="rem-x" onClick={() => setMinimized(true)} aria-label="Minimize reminders" title="Minimize"><ChevronDown size={16} /></button>
+        <span>{activeTotal ? <>Active loads · <strong>{activeTotal}</strong></> : 'Trip updates'}{activeTotal && updates ? <> · {plural(updates, 'update', 'updates')}</> : null}</span>
+        <button type="button" className="rem-x" onClick={() => setMinimized(true)} aria-label="Minimize" title="Minimize"><ChevronDown size={16} /></button>
       </div>
 
       {shown.map(item => (
@@ -358,7 +623,7 @@ export default function Reminders() {
           onStep={onStep} onDetention={onDetention} onUndo={onUndo} onSnooze={onSnooze} onDismiss={onDismiss} />
       ))}
 
-      {older > 0 && !olderMuted && (
+      {showOlder && (
         <div className="rem-card is-gold is-compact">
           <Link to="/loads?attention=1" className="rem-row" onClick={() => mute('older', Date.now() + 864e5)}>
             <span className="rem-icon is-sm"><Clock size={13} /></span>
@@ -370,6 +635,17 @@ export default function Reminders() {
           <button type="button" className="rem-x" onClick={() => mute('older', Date.now() + 864e5)} aria-label="Hide until tomorrow" title="Hide until tomorrow"><X size={14} /></button>
         </div>
       )}
+
+      {activeLoads.length > 0 && shown.length > 0 && <div className="rem-sep">Also on the board</div>}
+      {activeLoads.map(l => {
+        const key = `act:${l._id}`;
+        const st = states[key];
+        return (
+          <ActiveCard key={key} load={l} now={now} settings={settings} state={st}
+            open={openKey === key} onOpen={() => setActive(key)} onClose={() => setActive(null)}
+            onStep={onActStep} onUndo={onActUndo} />
+        );
+      })}
     </aside>
   );
 }

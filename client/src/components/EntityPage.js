@@ -115,9 +115,9 @@ export default function EntityPage({ config }) {
               All<span className="lf-count">{counts['']}</span>
             </button>
             {(statuses || []).map(s => (
-              <button key={s} type="button" role="tab" aria-selected={status === s} className={`lf-tab${status === s ? ' is-on' : ''}`}
+              <button key={s} type="button" role="tab" aria-selected={status === s} className={`lf-tab has-st${status === s ? ' is-on' : ''}`} style={{ '--c': statusColors[s] }}
                 onClick={() => { const n = new URLSearchParams(params); n.set('status', s); n.delete('flag'); setParams(n, { replace: true }); }}>
-                <i style={{ background: statusColors[s] }} />{s}<span className="lf-count">{counts[s]}</span>
+                <i />{s}<span className="lf-count">{counts[s]}</span>
               </button>
             ))}
             {renewCount > 0 && (

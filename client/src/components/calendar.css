@@ -1,11 +1,6 @@
 /* ── Load calendar ── */
 
-/* Status colours: --c line/text, --cd tint, --cb border */
-.cal-s-pending   { --c: var(--yellow); --cd: var(--yellow-dim); --cb: var(--yellow-border); }
-.cal-s-intransit { --c: var(--blue);   --cd: var(--blue-dim);   --cb: var(--blue-border); }
-.cal-s-delivered { --c: var(--green);  --cd: var(--green-dim);  --cb: var(--green-border); }
-.cal-s-invoiced  { --c: var(--accent); --cd: var(--accent-dim); --cb: var(--accent-border); }
-.cal-s-paid      { --c: var(--purple); --cd: var(--purple-dim); --cb: rgba(187,166,230,0.30); }
+/* Status colours (.cal-s-*) live in index.css, shared with the rest of the app */
 
 .cal { padding: 0; overflow: hidden; margin-bottom: 36px; }
 

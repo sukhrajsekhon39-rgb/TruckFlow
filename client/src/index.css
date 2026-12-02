@@ -54,6 +54,7 @@
 
   --purple:         #BBA6E6;
   --purple-dim:     rgba(187,166,230,0.10);
+  --purple-border:  rgba(187,166,230,0.30);
 
   /* Sidebar (always obsidian) */
   --sidebar-bg:        #0A0A0B;
@@ -118,6 +119,7 @@
 
   --purple:         #6B4FA8;
   --purple-dim:     rgba(107,79,168,0.07);
+  --purple-border:  rgba(107,79,168,0.28);
 
   --shadow:         0 10px 30px -14px rgba(17,17,19,0.14);
   --shadow-lg:      0 30px 80px -24px rgba(17,17,19,0.22);
@@ -309,12 +311,14 @@ input[type="date"].form-control, input[type="datetime-local"].form-control { col
   background: currentColor;
   flex-shrink: 0;
 }
-.badge-pending   { color: var(--yellow); }
-.badge-transit   { color: var(--blue); }
-.badge-delivered { color: var(--green); }
-.badge-invoiced  { color: var(--accent); border-color: var(--accent-border); }
-.badge-paid      { color: var(--text-secondary); }
-.badge-paid::before { background: var(--green); }
+/* Load status colours: one set for the whole app (the calendar's).
+   --c text and line, --cd tint, --cb border. Used by .cal-s-* (calendar), .st-* and the status badges. */
+.st-pending,   .cal-s-pending,   .badge-pending   { --c: var(--yellow); --cd: var(--yellow-dim); --cb: var(--yellow-border); }
+.st-intransit, .cal-s-intransit, .badge-transit   { --c: var(--blue);   --cd: var(--blue-dim);   --cb: var(--blue-border); }
+.st-delivered, .cal-s-delivered, .badge-delivered { --c: var(--green);  --cd: var(--green-dim);  --cb: var(--green-border); }
+.st-invoiced,  .cal-s-invoiced,  .badge-invoiced  { --c: var(--accent); --cd: var(--accent-dim); --cb: var(--accent-border); }
+.st-paid,      .cal-s-paid,      .badge-paid      { --c: var(--purple); --cd: var(--purple-dim); --cb: var(--purple-border); }
+.badge-pending, .badge-transit, .badge-delivered, .badge-invoiced, .badge-paid { color: var(--c); background: var(--cd); border-color: var(--cb); }
 .badge-active    { color: var(--green); }
 .badge-inactive  { color: var(--red); }
 
@@ -1354,7 +1358,7 @@ button.setup-step:focus-visible { outline: none; border-color: var(--accent-bord
   border: 1px solid var(--border); background: transparent; color: var(--text-secondary); font: inherit; font-size: 13.5px; font-weight: 500;
   transition: background-color .2s ease, color .2s ease, border-color .2s ease;
 }
-.lf-tab i { width: 7px; height: 7px; border-radius: 50%; }
+.lf-tab i { width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--accent)); box-shadow: 0 0 8px var(--c, transparent); }
 .lf-tab:hover { color: var(--text-primary); border-color: var(--border-light); }
 .lf-tab.is-on { background: var(--accent); border-color: var(--accent); color: #0A0A0B; font-weight: 600; box-shadow: 0 0 18px -6px rgba(216,188,134,.7); }
 .lf-count { font-size: 12px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--bg-input); color: var(--text-muted); }
@@ -1362,6 +1366,14 @@ button.setup-step:focus-visible { outline: none; border-color: var(--accent-bord
 .lf-tab.is-alert { color: var(--red); border-color: var(--red-border); }
 .lf-tab.is-alert.is-on { background: var(--red); border-color: var(--red); color: #0A0A0B; box-shadow: none; }
 .lf-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Status tabs glow in their own colour, like the calendar's legend (--c comes from .st-* or an inline style) */
+.lf-tab.has-st:hover { border-color: var(--cb, color-mix(in srgb, var(--c) 35%, transparent)); }
+.lf-tab.has-st.is-on {
+  background: var(--cd, color-mix(in srgb, var(--c) 12%, transparent)); border-color: var(--c); color: var(--text-primary);
+  box-shadow: 0 0 18px -6px var(--c), inset 0 0 12px -8px var(--c);
+}
+.lf-tab.has-st.is-on .lf-count { background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); }
+.lf-tab.has-st.is-on i { box-shadow: 0 0 10px var(--c), 0 0 2px var(--c); }
 
 .lf-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
 .lf-search { flex: 1 1 260px; position: relative; }

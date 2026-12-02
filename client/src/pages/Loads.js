@@ -728,9 +728,9 @@ export default function Loads() {
       <div className="lf-tabs" role="tablist" aria-label="Status">
         {[['', 'All'], ...STATUS_OPTIONS.map(s => [s, s])].map(([value, label]) => (
           <button key={label} type="button" role="tab" aria-selected={status === value && !attention}
-            className={`lf-tab${status === value && !attention ? ' is-on' : ''}`}
+            className={`lf-tab${value ? ` has-st st-${value.toLowerCase().replace(/\s+/g, '')}` : ''}${status === value && !attention ? ' is-on' : ''}`}
             onClick={() => { const n = new URLSearchParams(params); value ? n.set('status', value) : n.delete('status'); n.delete('attention'); setParams(n, { replace: true }); }}>
-            {value && <i style={{ background: STATUS_DOTS[value] }} />}
+            {value && <i />}
             {label}<span className="lf-count">{counts[value] || 0}</span>
           </button>
         ))}

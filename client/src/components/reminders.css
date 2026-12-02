@@ -130,3 +130,30 @@
 .rem-earlier { gap: 8px; }
 .rem-earlier-label { font-size: 13px; color: #BDB9B0; }
 .rem-meta strong { color: #E8B07C; font-weight: 600; margin-left: 3px; }
+
+/* Active loads, listed under the reminders */
+.rem-card.is-late { --c: #E99595; }
+.rem-arrow { display: inline; vertical-align: -1px; color: #A9A69F; }
+.rem-row-title .rem-arrow { margin: 0 1px; }
+.rem-row-sub.is-late, .rem-meta em.is-late { color: #E99595; }
+.rem-sep { margin: 4px 0 -2px 4px; font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #8E8B84; }
+.rem-next b { color: #F1EDE4; font-weight: 600; }
+.rem-meta em { font-style: normal; }
+.rem-meta em::before { content: '·'; margin: 0 6px 0 2px; color: #6F6C66; }
+.rem-warn { display: inline-flex; align-items: center; gap: 6px; color: #E8B07C; text-decoration: none; }
+.rem-warn:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.rem-track { list-style: none; margin: 12px 0 10px 43px; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.rem-track li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.rem-track li::before { content: ''; position: absolute; top: 3px; right: 50%; width: 100%; height: 2px; background: rgba(255,255,255,.1); }
+.rem-track li:first-child::before { display: none; }
+.rem-track li.is-done::before, .rem-track li.is-current::before { background: #93C9A3; }
+.rem-track-dot { position: relative; z-index: 1; width: 8px; height: 8px; border-radius: 50%; background: #121214; border: 2px solid rgba(255,255,255,.18); }
+.rem-track li.is-done .rem-track-dot { background: #93C9A3; border-color: #93C9A3; }
+.rem-track li.is-current .rem-track-dot { background: var(--c); border-color: var(--c); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 25%, transparent); }
+.rem-track-label { font-size: 10px; color: #8E8B84; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.rem-track li.is-current .rem-track-label { color: #F1EDE4; font-weight: 600; }
+
+/* Pill: gold when a reminder is waiting, a calm green dot when it's only active loads */
+.rem-pill:not(.has-updates) { border-color: rgba(255,255,255,.12); box-shadow: 0 16px 36px -14px #000; }
+.rem-pill:not(.has-updates) .rem-pill-dot { background: #93C9A3; box-shadow: 0 0 10px #93C9A3; animation: none; }

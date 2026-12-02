@@ -9,12 +9,13 @@ import { useIsPhone, useAnchoredPosition, useDismiss } from './popover';
 //   dots    : optional { value: cssColor } to show a coloured dot beside an option
 // A search box appears when there are more than 8 options.
 
+// Load status colours, the same as the calendar and the status badges (see index.css)
 export const STATUS_DOTS = {
   'Pending': 'var(--yellow)',
   'In Transit': 'var(--blue)',
   'Delivered': 'var(--green)',
   'Invoiced': 'var(--accent)',
-  'Paid': 'var(--green)',
+  'Paid': 'var(--purple)',
   'unpaid': 'var(--red)',
 };
 

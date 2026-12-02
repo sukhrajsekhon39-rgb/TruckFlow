@@ -51,7 +51,7 @@ function HeroMock() {
     ['TF-00128', 'Chicago, IL', 'Dallas, TX', '$3,450', 'In Transit', 'var(--blue)'],
     ['TF-00127', 'Joliet, IL', 'Memphis, TN', '$1,980', 'Delivered', 'var(--green)'],
     ['TF-00126', 'Gary, IN', 'Columbus, OH', '$1,240', 'Invoiced', 'var(--accent)'],
-    ['TF-00125', 'Elk Grove, IL', 'Atlanta, GA', '$2,760', 'Paid', 'var(--green)'],
+    ['TF-00125', 'Elk Grove, IL', 'Atlanta, GA', '$2,760', 'Paid', 'var(--purple)'],
   ];
   return (
     <div className="lp-mock" aria-hidden="true">

@@ -90,8 +90,8 @@ function GettingPaid({ loads, now }) {
   const nextDue = waiting.sort((a, b) => a.due - b.due)[0];
 
   const rows = [
-    { key: 'ready', label: 'Ready to invoice', sub: `${ready.length} delivered load${ready.length === 1 ? '' : 's'}`, amount: sum(ready), Icon: FileText, to: '/loads?status=Delivered', tone: 'gold' },
-    { key: 'wait', label: 'Waiting on payment', sub: nextDue ? `Next due ${format(nextDue.due, 'MMM d')}` : `${waiting.length} invoice${waiting.length === 1 ? '' : 's'}`, amount: sum(waiting), Icon: Hourglass, to: '/loads?status=Invoiced', tone: 'blue' },
+    { key: 'ready', label: 'Ready to invoice', sub: `${ready.length} delivered load${ready.length === 1 ? '' : 's'}`, amount: sum(ready), Icon: FileText, to: '/loads?status=Delivered', tone: 'green' },
+    { key: 'wait', label: 'Waiting on payment', sub: nextDue ? `Next due ${format(nextDue.due, 'MMM d')}` : `${waiting.length} invoice${waiting.length === 1 ? '' : 's'}`, amount: sum(waiting), Icon: Hourglass, to: '/loads?status=Invoiced', tone: 'gold' },
     { key: 'late', label: 'Past due', sub: overdue.length ? `${overdue.length} invoice${overdue.length === 1 ? '' : 's'} past terms` : 'Nothing overdue', amount: sum(overdue), Icon: AlertTriangle, to: '/loads?status=Invoiced', tone: overdue.length ? 'red' : 'muted' },
   ];
 
