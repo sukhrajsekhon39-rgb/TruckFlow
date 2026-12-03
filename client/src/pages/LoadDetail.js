@@ -6,7 +6,7 @@ import {
   ArrowLeft, FileText, Upload, Trash2, Download, Receipt, Eye, Pencil, MoreHorizontal, Copy, AlertTriangle,
   Check, Clock, MapPin, Flag, Truck, Undo2, Mail, Send, Files, CircleDollarSign, Timer, ChevronRight,
 } from 'lucide-react';
-import api, { loadsApi, invoicesApi, apiError, clearLoadsCache, driversApi, trucksApi, trailersApi, brokersApi } from '../utils/api';
+import api, { loadsApi, invoicesApi, apiError, loadsChanged, driversApi, trucksApi, trailersApi, brokersApi } from '../utils/api';
 import { useAuth } from '../auth/AuthContext';
 import PdfViewerModal from '../components/PdfViewerModal';
 import { LOADS_CHANGED } from '../components/Reminders';
@@ -262,7 +262,7 @@ function InvoiceModal({ load, company, onClose, onDone }) {
       const skipped = headers?.['x-skipped-documents'];
       toast.success(kind === 'packet' ? 'Invoice packet downloaded' : 'Invoice downloaded');
       if (skipped) toast(`Not included (not a PDF or JPG/PNG): ${decodeURIComponent(skipped)}`);
-      clearLoadsCache(); window.dispatchEvent(new Event(LOADS_CHANGED));
+      loadsChanged(); // the server marked it Invoiced: every page asks again
       onDone();
     } catch (e) { setError(e.message); } finally { setBusy(''); }
   };

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { analyticsApi, driversApi, brokersApi } from '../utils/api';
+import { analyticsApi, driversApi, brokersApi, LOADS_CHANGED } from '../utils/api';
 import { totalOf } from '../utils/loadMeta';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { Download } from 'lucide-react';
@@ -345,6 +345,14 @@ export default function Analytics() {
     brokersApi.getAll().then(r => setBrokers(r.data || [])).catch(() => {});
   }, []);
 
+  // Ask again whenever a load changes (here, in the corner reminders, or after coming back to the app)
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const bump = () => setVersion(v => v + 1);
+    window.addEventListener(LOADS_CHANGED, bump);
+    return () => window.removeEventListener(LOADS_CHANGED, bump);
+  }, []);
+
   // Loads for the chosen period, plus the period before it for comparison
   useEffect(() => {
     if (!period) { setData({ loads: [], prev: null }); setLoading(false); setError(false); return; }
@@ -359,7 +367,7 @@ export default function Analytics() {
       .catch(() => { if (!cancelled) setError(true); })
       .finally(() => { if (!cancelled) { setLoading(false); setFetching(false); } });
     return () => { cancelled = true; };
-  }, [startMs, endMs, by, driver, broker, status]);
+  }, [startMs, endMs, by, driver, broker, status, version]);
 
   // Money still owed to you, regardless of the period (but respecting driver / broker)
   useEffect(() => {
@@ -368,7 +376,7 @@ export default function Analytics() {
       .then(r => { if (!cancelled) setOwed(r.data.loads || []); })
       .catch(() => { if (!cancelled) setOwed([]); });
     return () => { cancelled = true; };
-  }, [driver, broker]);
+  }, [driver, broker, version]);
 
   if (loading) return <div className="page-loader"><div className="spinner" /></div>;
 

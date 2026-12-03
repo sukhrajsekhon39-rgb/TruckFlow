@@ -53,11 +53,20 @@ export const invoicesApi = {
 };
 
 // The whole loads list is shared by everything that shows it (greeting, dashboard cards,
-// reminders, calendar): one request even when several ask at once, reused for a few seconds,
-// and dropped as soon as a load changes or the account changes.
-const LOADS_TTL = 20 * 1000;
-let allLoads = null; // { at, promise }
-export const clearLoadsCache = () => { allLoads = null; bootFleet = null; if (window.__tfBoot) window.__tfBoot = null; };
+// reminders, calendar, the loads page). Rules that keep it from ever showing old data:
+//   • several asks at once share one request, and an answer is reused for a couple of seconds only;
+//   • every change made here (a save, a trip step, an invoice) bumps `writes`, drops the shared copy
+//     and tells every open page (LOADS_CHANGED) to ask again;
+//   • an answer that was already on its way when a change finished may be from before it, so it is
+//     never handed out: whoever asked gets a fresh request instead;
+//   • coming back to the tab or window asks again, so changes made elsewhere show up too.
+// A page that opens can draw with the last answer straight away (peek) while the fresh one loads.
+export const LOADS_CHANGED = 'tf:loads-changed';
+const REUSE_MS = 2000;
+let allLoads = null;  // { at, writes, promise, data? }  the request in flight or just answered
+let lastGood = null;  // { writes, data }  the newest answer, for drawing a page instantly
+let writes = 0;
+export const clearLoadsCache = () => { allLoads = null; lastGood = null; writes++; bootFleet = null; if (window.__tfBoot) window.__tfBoot = null; };
 
 // Started at app start-up, alongside the sign-in check, so the dashboard's data is already on its way
 // when the page first draws (instead of waiting for the first paint to finish)
@@ -84,28 +93,46 @@ export function prefetchForApp(pathname) {
     bootFleet.catch(() => {});
   }
 }
-const changed = res => { allLoads = null; return res; };
+// A load (or a name loads show) changed here: drop the shared list and tell open pages
+export const loadsChanged = () => {
+  writes++;
+  allLoads = null;
+  if (window.__tfBoot) window.__tfBoot.loads = null;  // boot.js's copy is from before the change
+  window.dispatchEvent(new Event(LOADS_CHANGED));
+};
+const changed = res => { loadsChanged(); return res; };
+
+// Ask again when the person comes back to the app, if the list is more than a few seconds old
+const revalidate = () => {
+  if (document.visibilityState === 'hidden' || !lastGood) return;
+  if (allLoads && Date.now() - allLoads.at < 5000) return;
+  allLoads = null;
+  window.dispatchEvent(new Event(LOADS_CHANGED));
+};
+window.addEventListener('focus', revalidate);
+document.addEventListener('visibilitychange', revalidate);
 
 export const loadsApi = {
   getAll: (params) => api.get('/loads', { params }),
   list: ({ force = false } = {}) => {
-    if (!force && allLoads && Date.now() - allLoads.at < LOADS_TTL) return allLoads.promise;
-    const early = !force && !allLoads && takeBoot('loads');
-    if (early) {
-      // Use boot.js's copy; if it failed, ask again the normal way
-      const promise = early.catch(() => api.get('/loads').then(r => r.data));
-      promise.then(d => { if (allLoads?.promise === promise) allLoads.data = d; }).catch(() => {});
-      allLoads = { at: Date.now(), promise };
-      promise.catch(() => { if (allLoads?.promise === promise) allLoads = null; });
-      return promise;
-    }
-    const promise = api.get('/loads').then(r => { if (allLoads?.promise === promise) allLoads.data = r.data; return r.data; });
-    allLoads = { at: Date.now(), promise };
+    if (!force && allLoads && allLoads.writes === writes && Date.now() - allLoads.at < REUSE_MS) return allLoads.promise;
+    const startedAt = writes;
+    // boot.js's request, started while the app was loading, if nothing has changed since
+    const early = !force && writes === 0 && takeBoot('loads');
+    const raw = early ? early.catch(() => api.get('/loads').then(r => r.data)) : api.get('/loads').then(r => r.data);
+    const promise = raw.then(data => {
+      // A change finished while this was on its way: this answer may be from before it
+      if (writes !== startedAt) return loadsApi.list();
+      if (allLoads?.promise === promise) allLoads.data = data;
+      lastGood = { writes, data };
+      return data;
+    });
+    allLoads = { at: Date.now(), writes, promise };
     promise.catch(() => { if (allLoads?.promise === promise) allLoads = null; });
     return promise;
   },
-  // The shared list right now, if it's already downloaded (lets a page draw with it straight away)
-  peek: () => (allLoads && Date.now() - allLoads.at < LOADS_TTL ? allLoads.data || null : null),
+  // The newest list already downloaded (lets a page draw straight away), unless a change was made since
+  peek: () => (lastGood && lastGood.writes === writes ? lastGood.data : null),
   getById: (id) => api.get(`/loads/${id}`),
   create: (data) => api.post('/loads', data).then(changed),
   update: (id, data) => api.put(`/loads/${id}`, data).then(changed),

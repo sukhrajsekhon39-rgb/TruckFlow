@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { addDays, format, formatDistanceToNowStrict, isSameDay, startOfDay } from 'date-fns';
 import { MapPin, Flag, X, Check, ArrowRight, Undo2, ChevronUp, ChevronDown, Clock, Truck, Timer, PackageCheck, UserX } from 'lucide-react';
-import { loadsApi, apiError } from '../utils/api';
+import { loadsApi, apiError, LOADS_CHANGED } from '../utils/api';
 import { useAuth } from '../auth/AuthContext';
 import DateTimePicker from './DateTimePicker';
 import { STAGES, stageOf, nextStage, stepTime, dwell, STAGE_INFO, GRACE_MIN, detentionFor, fmtDur, money } from '../utils/loadMeta';
@@ -28,7 +28,7 @@ const FOREVER = 8.64e15;
 const MIN = 60000;
 const DONE_MS = 9000;   // how long a finished step keeps its Undo
 
-export const LOADS_CHANGED = 'tf:loads-changed';
+export { LOADS_CHANGED };  // defined with the shared loads list in utils/api
 export const REMINDERS_TOGGLED = 'tf:reminders-toggled';
 export const remindersOffKey = userId => `tf_reminders_off_${userId}`;
 
@@ -290,12 +290,8 @@ function ReminderCard({ item, now, state, settings, onStep, onDetention, onUndo,
             <span className="rem-row-title">{d.title}</span>
             <span className="rem-row-sub">{d.eyebrow}{d.where ? ` · ${d.where}` : ''}</span>
           </span>
+          <ChevronDown size={16} className="rem-row-chev" aria-hidden="true" />
         </button>
-        {d.primary && (
-          <button type="button" className="rem-quick" onClick={() => run(d.primary)} disabled={state?.phase === 'saving'} aria-label={`${l.loadNumber}: ${d.primary.label}`} title={d.primary.label}>
-            {state?.phase === 'saving' ? <div className="spinner" /> : <Check size={14} strokeWidth={2.4} />}
-          </button>
-        )}
       </div>
     );
   }
@@ -397,12 +393,8 @@ function ActiveCard({ load: l, now, settings, state, open, onOpen, onClose, onSt
             <span className="rem-row-title"><span className="mono">{l.loadNumber}</span> · {route}</span>
             <span className={`rem-row-sub${m.tone === 'late' ? ' is-late' : ''}`}>{m.label}{m.detail ? ` · ${m.detail}` : ''}</span>
           </span>
+          <ChevronDown size={16} className="rem-row-chev" aria-hidden="true" />
         </button>
-        {next && (
-          <button type="button" className="rem-quick" onClick={() => onStep(l, next)} disabled={saving} aria-label={`${l.loadNumber}: ${STAGE_INFO[next].action}`} title={STAGE_INFO[next].action}>
-            {saving ? <div className="spinner" /> : <Check size={14} strokeWidth={2.4} />}
-          </button>
-        )}
       </div>
     );
   }
@@ -612,10 +604,12 @@ export default function Reminders() {
 
   return (
     <aside className="rem-stack" aria-label="Active loads and trip updates" aria-live="polite">
-      <div className="rem-bar">
-        <span>{activeTotal ? <>Active loads · <strong>{activeTotal}</strong></> : 'Trip updates'}{activeTotal && updates ? <> · {plural(updates, 'update', 'updates')}</> : null}</span>
-        <button type="button" className="rem-x" onClick={() => setMinimized(true)} aria-label="Minimize" title="Minimize"><ChevronDown size={16} /></button>
-      </div>
+      {!activeLoads.length && (
+        <div className="rem-bar">
+          <span>Trip updates{updates ? <> · <strong>{updates}</strong></> : null}</span>
+          <button type="button" className="rem-x" onClick={() => setMinimized(true)} aria-label="Minimize" title="Minimize"><ChevronDown size={16} /></button>
+        </div>
+      )}
 
       {shown.map(item => (
         <ReminderCard key={item.key} item={item} now={now} state={states[item.key]} settings={settings}
@@ -636,16 +630,23 @@ export default function Reminders() {
         </div>
       )}
 
-      {activeLoads.length > 0 && shown.length > 0 && <div className="rem-sep">Also on the board</div>}
-      {activeLoads.map(l => {
-        const key = `act:${l._id}`;
-        const st = states[key];
-        return (
-          <ActiveCard key={key} load={l} now={now} settings={settings} state={st}
-            open={openKey === key} onOpen={() => setActive(key)} onClose={() => setActive(null)}
-            onStep={onActStep} onUndo={onActUndo} />
-        );
-      })}
+      {activeLoads.length > 0 && (
+        <section className="rem-group" aria-label="Active loads">
+          <div className="rem-bar">
+            <span>Active loads · <strong>{activeTotal}</strong></span>
+            <button type="button" className="rem-x" onClick={() => setMinimized(true)} aria-label="Minimize" title="Minimize"><ChevronDown size={16} /></button>
+          </div>
+          {activeLoads.map(l => {
+            const key = `act:${l._id}`;
+            const st = states[key];
+            return (
+              <ActiveCard key={key} load={l} now={now} settings={settings} state={st}
+                open={openKey === key} onOpen={() => setActive(key)} onClose={() => setActive(null)}
+                onStep={onActStep} onUndo={onActUndo} />
+            );
+          })}
+        </section>
+      )}
     </aside>
   );
 }
