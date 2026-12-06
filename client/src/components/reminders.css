@@ -174,3 +174,33 @@
 .rem-row-text { flex: 1; }
 .rem-row-chev { flex: none; margin-right: 2px; color: #6F6C66; transition: color .2s ease, transform .2s ease; }
 .rem-row:hover .rem-row-chev, .rem-row:focus-visible .rem-row-chev { color: #D8BC86; transform: translateY(1px); }
+
+/* Frosted glass: a see-through dark surface, blurred and lightly saturated, with a soft light edge on top */
+.rem-card, .rem-group, .rem-stack > .rem-bar, .rem-pill {
+  background: linear-gradient(180deg, rgba(30,30,34,.58), rgba(14,14,17,.72));
+  -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);
+  border-color: rgba(255,255,255,.1);
+}
+.rem-card, .rem-group {
+  box-shadow: 0 24px 50px -18px rgba(0,0,0,.85), 0 0 30px -16px var(--c, transparent),
+    inset 0 1px 0 rgba(255,255,255,.09), inset 0 0 0 1px rgba(255,255,255,.015);
+}
+.rem-group { box-shadow: 0 24px 50px -18px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,255,255,.09); }
+.rem-stack > .rem-bar { box-shadow: inset 0 1px 0 rgba(255,255,255,.07); }
+/* Cards inside the panel share its glass instead of stacking their own */
+.rem-group > .rem-card { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+.rem-group > .rem-card:not(.is-compact):not(.is-done) { background: color-mix(in srgb, var(--c) 5%, transparent); }
+.rem-group > .rem-bar { background: rgba(255,255,255,.03); -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* Touch screens: blur on a fixed layer jitters while scrolling (iPhone), so use a near-solid surface there */
+@media (hover: none) {
+  .rem-card, .rem-group, .rem-stack > .rem-bar, .rem-pill {
+    background: linear-gradient(180deg, rgba(26,26,30,.96), rgba(14,14,17,.98));
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  .rem-group > .rem-card { background: transparent; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .rem-card, .rem-group, .rem-stack > .rem-bar, .rem-pill { background: linear-gradient(180deg, #17171A, #0F0F11); }
+  .rem-group > .rem-card { background: transparent; }
+}
