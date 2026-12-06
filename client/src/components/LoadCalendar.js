@@ -293,6 +293,7 @@ function TimeGrid({ days, trips, now, onOpen, onPickDay, wide }) {
                         aria-label={`${l.loadNumber}, ${l.status}, ${route(l)}${t.pu ? `, pickup ${format(t.pu, 'EEE h:mm a')}` : ''}${t.de ? `, delivery ${format(t.de, 'EEE h:mm a')}` : ''}`}
                         title={`${l.loadNumber} · ${route(l)}`}
                       >
+                        <span className="cal-appt-body">
                         <span className="cal-appt-stick">
                         <span className="cal-appt-top">{head}</span>
                         <span className="cal-appt-title">
@@ -302,6 +303,7 @@ function TimeGrid({ days, trips, now, onOpen, onPickDay, wide }) {
                           {wide && totalOf(l) ? <span className="cal-appt-sub"> · {money(totalOf(l))}</span> : null}
                         </span>
                         {!wide && tall && l.driver?.name && <span className="cal-appt-meta">{l.driver.name}</span>}
+                        </span>
                         </span>
                         {/* Last line: delivery, at the bottom of the block */}
                         {seg.endsHere && t.de && t.pu && height >= 48 && (
@@ -417,9 +419,12 @@ export default function LoadCalendar() {
     return Array.from({ length: 7 }, (_, i) => addDays(s, i));
   }, [view, anchor]);
 
-  // Loads that touch the visible period (for the count)
-  const rangeStart = view === 'month' ? startOfMonth(anchor) : days[0];
-  const rangeEnd = view === 'month' ? addDays(endOfMonth(anchor), 1) : addDays(days[days.length - 1], 1);
+  // Loads that touch the visible period (for the count). Month view shows whole weeks, so it counts
+  // the days from the neighbouring months on screen too (same grid as MonthGrid draws).
+  const monthGridStart = startOfWeek(startOfMonth(anchor), WEEK);
+  const monthWeeks = Math.ceil((differenceInCalendarDays(endOfMonth(anchor), monthGridStart) + 1) / 7);
+  const rangeStart = view === 'month' ? monthGridStart : days[0];
+  const rangeEnd = view === 'month' ? addDays(monthGridStart, monthWeeks * 7) : addDays(days[days.length - 1], 1);
   const inRange = trips.filter(t => t.start < rangeEnd && t.end >= rangeStart);
   // Revenue of what's on screen (follows the view, the driver filter and the status chips)
   const viewRevenue = inRange.reduce((sum, t) => sum + totalOf(t.load), 0);
