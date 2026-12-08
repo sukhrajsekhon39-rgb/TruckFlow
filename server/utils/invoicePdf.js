@@ -1,6 +1,5 @@
 // Renders a load invoice into a PDFKit document, and builds invoice PDFs as buffers.
-// The invoice is the carrier's own document: it carries the carrier's name and initials,
-// never TruckFlow's logo. Styled like the app: obsidian bands, champagne gold, serif display type.
+// The invoice is the carrier's own document: it carries the carrier's name, never TruckFlow's logo. Styled like the app: obsidian bands, champagne gold, serif display type.
 
 const PDFDocument = require('pdfkit');
 
@@ -46,17 +45,6 @@ function rule(doc, x1, y, x2, color = C.hairline, width = 0.75) {
   doc.save().moveTo(x1, y).lineTo(x2, y).lineWidth(width).strokeColor(color).stroke().restore();
 }
 
-// The carrier's monogram: their initials on a gold tile
-function monogram(doc, name, x, y, size = 36) {
-  const initials = String(name || '').replace(/\b(llc|inc|ltd|corp|co)\b\.?/gi, '').trim()
-    .split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '·';
-  doc.save();
-  doc.roundedRect(x, y, size, size, size * 0.26).fill(C.gold);
-  doc.font('Times-Bold').fontSize(size * 0.46).fillColor(C.obsidian)
-    .text(initials, x, y + size * 0.27, { width: size, align: 'center', lineBreak: false });
-  doc.restore();
-}
-
 // Everything an invoice needs to know about payment, in one place
 function invoiceTerms(load, company = {}) {
   const issued = load.invoiceDate ? new Date(load.invoiceDate) : new Date();
@@ -70,8 +58,7 @@ const extrasOf = load => (load.extras || []).filter(x => x && x.amount > 0);
 const totalOf = load => (load.rate || 0) + extrasOf(load).reduce((s, x) => s + x.amount, 0);
 
 function renderInvoice(doc, load, company = {}, timeZone) {
-  const { issued, terms, due, factored, factoring } = invoiceTerms(load, company);
-  const ratePerMile = load.ratePerMile || (load.rate > 0 && load.miles > 0 ? load.rate / load.miles : 0);
+  const issued = new Date(); // the day the invoice is made
   const total = totalOf(load);
 
   // ── HEADER BAND ─────────────────────────────────────────
@@ -79,16 +66,15 @@ function renderInvoice(doc, load, company = {}, timeZone) {
   doc.rect(0, 0, PAGE_W, HEADER_H).fill(C.obsidian);
   doc.rect(0, HEADER_H, PAGE_W, 1.5).fill(C.gold);
 
-  monogram(doc, company.name, M, 34);
   doc.font('Times-Roman').fontSize(24).fillColor(C.white)
-    .text(company.name || 'Your Company Name', M + 50, 36, { width: 290, lineBreak: false, ellipsis: true });
+    .text(company.name || 'Your Company Name', M, 36, { width: 290, lineBreak: false, ellipsis: true });
+  // Address is printed once, under "Remit payment to"
   const contact = [
-    company.address,
     [company.phone, company.email].filter(Boolean).join('   ·   '),
     [company.mc && `MC# ${String(company.mc).replace(/^MC[-#\s]*/i, '')}`, company.dot && `DOT# ${String(company.dot).replace(/^(US)?DOT[-#\s]*/i, '')}`].filter(Boolean).join('   ·   '),
   ].filter(Boolean);
   doc.font('Helvetica').fontSize(8.5).fillColor(C.faint);
-  contact.forEach((line, i) => doc.text(line, M + 50, 66 + i * 13, { width: 290, lineBreak: false, ellipsis: true }));
+  contact.forEach((line, i) => doc.text(line, M, 66 + i * 13, { width: 290, lineBreak: false, ellipsis: true }));
 
   // Right side: INVOICE / number / dates
   const RX = 352, RW = PAGE_W - M - RX;
@@ -97,8 +83,6 @@ function renderInvoice(doc, load, company = {}, timeZone) {
     .text(load.loadNumber || '', RX, 47, { width: RW, align: 'right', lineBreak: false });
   doc.font('Helvetica').fontSize(8.5).fillColor(C.faint)
     .text(`Issued ${fmtDate(issued, timeZone)}`, RX, 84, { width: RW, align: 'right', lineBreak: false });
-  doc.font('Helvetica-Bold').fontSize(8.5).fillColor(C.gold)
-    .text(terms === 0 ? 'Due on receipt' : `Due ${fmtDate(due, timeZone)}  ·  Net ${terms}`, RX, 98, { width: RW, align: 'right', lineBreak: false });
 
   // ── BILL TO / LOAD DETAILS ──────────────────────────────
   let y = HEADER_H + 30;
@@ -122,7 +106,6 @@ function renderInvoice(doc, load, company = {}, timeZone) {
     ['Your ref #', load.brokerRef],
     ['Driver', load.driver?.name],
     ['Truck / trailer', [load.truck?.unitNumber, load.trailer?.unitNumber].filter(Boolean).join(' / ')],
-    ['Terms', terms === 0 ? 'Due on receipt' : `Net ${terms}`],
   ].filter(([k, v]) => v || k === 'Load #');
   let dy = y + 26;
   details.forEach(([k, v]) => {
@@ -162,9 +145,7 @@ function renderInvoice(doc, load, company = {}, timeZone) {
 
   // ── LINE ITEMS ──────────────────────────────────────────
   const cols = [
-    { key: 'desc',   title: 'Description', x: M,       w: 250, align: 'left'  },
-    { key: 'miles',  title: 'Miles',       x: M + 262, w: 70,  align: 'right' },
-    { key: 'rpm',    title: 'Rate / mi',   x: M + 340, w: 70,  align: 'right' },
+    { key: 'desc',   title: 'Description', x: M,       w: 400, align: 'left'  },
     { key: 'amount', title: 'Amount',      x: M + 418, w: W - 418, align: 'right' },
   ];
   rule(doc, M, y, PAGE_W - M, C.ink, 1);
@@ -172,13 +153,13 @@ function renderInvoice(doc, load, company = {}, timeZone) {
   rule(doc, M, y + 24, PAGE_W - M);
   let rowY = y + 34;
   const rows = [
-    { desc: `Linehaul${load.commodity ? ` — ${load.commodity}` : ''}`, miles: load.miles ? Number(load.miles).toLocaleString('en-US') : '', rpm: ratePerMile ? money(ratePerMile) : '', amount: money(load.rate) },
-    ...extrasOf(load).map(x => ({ desc: `${x.type}${x.note ? ` — ${x.note}` : ''}`, miles: '', rpm: '', amount: money(x.amount) })),
+    { desc: `Linehaul${load.commodity ? ` — ${load.commodity}` : ''}`, amount: money(load.rate) },
+    ...extrasOf(load).map(x => ({ desc: `${x.type}${x.note ? ` — ${x.note}` : ''}`, amount: money(x.amount) })),
   ];
   rows.forEach((row, i) => {
     cols.forEach(c => {
       doc.font(c.key === 'amount' ? 'Helvetica-Bold' : 'Helvetica').fontSize(10)
-        .fillColor(c.key === 'desc' || c.key === 'amount' ? C.ink : C.body)
+        .fillColor(C.ink)
         .text(row[c.key], c.x, rowY, { width: c.w, align: c.align, lineBreak: c.key === 'desc', height: 26, ellipsis: true });
     });
     rowY = Math.max(doc.y, rowY + 13) + 9;
@@ -195,21 +176,16 @@ function renderInvoice(doc, load, company = {}, timeZone) {
   doc.font('Times-Roman').fontSize(28).fillColor(C.white).text(money(total), TX + 20, y + 30, { width: TW - 40, align: 'left', lineBreak: false });
 
   const LW = TX - M - 24;
-  label(doc, factored ? 'Remit payment to (assigned)' : 'Remit payment to', M, y + 2);
+  // Always the carrier's own name and address, then any payment instructions from Settings
+  // (without a first line that just repeats the company name)
+  label(doc, 'Remit payment to', M, y + 2);
   let ry = y + 16;
-  const remitLines = factored
-    ? [factoring.name, factoring.address, [factoring.phone, factoring.email].filter(Boolean).join('  ·  ')]
-    : [company.invoice?.remitTo || [company.name, company.address].filter(Boolean).join('\n')];
-  doc.font('Helvetica-Bold').fontSize(9.5).fillColor(C.ink);
+  const remitLines = [company.name, company.address, ...(company.invoice?.remitTo || '').split('\n').map(x => x.trim())
+    .filter((x, i) => !(i === 0 && x.toLowerCase() === String(company.name || '').trim().toLowerCase()))];
   remitLines.filter(Boolean).forEach((line, i) => {
     doc.font(i === 0 ? 'Helvetica-Bold' : 'Helvetica').fontSize(9).fillColor(i === 0 ? C.ink : C.body).text(line, M, ry, { width: LW });
     ry = doc.y + 1;
   });
-  if (factored) {
-    const noa = factoring.noa || `This invoice has been assigned to ${factoring.name}. Payment must be made only to ${factoring.name}; payment to any other party will not release your obligation.`;
-    doc.font('Helvetica-Oblique').fontSize(7.5).fillColor(C.muted).text(noa, M, ry + 4, { width: LW });
-    ry = doc.y;
-  }
   doc.font('Helvetica').fontSize(8.5).fillColor(C.muted)
     .text(`Please reference ${[load.loadNumber, load.brokerRef].filter(Boolean).join(' / ')} with your payment.`, M, ry + 8, { width: LW });
 
