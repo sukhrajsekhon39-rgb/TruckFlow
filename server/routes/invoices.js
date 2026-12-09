@@ -6,7 +6,7 @@ const { PDFDocument: PdfLib } = require('pdf-lib');
 const Load = require('../models/Load');
 const Company = require('../models/Company');
 const { isId, serverError, validEmail } = require('../utils/security');
-const { invoiceBuffer, invoiceTerms, totalOf, validTimeZone } = require('../utils/invoicePdf');
+const { invoiceBuffer, invoiceTerms, totalOf, validTimeZone, sampleLoad, TEMPLATES } = require('../utils/invoicePdf');
 const { sendMail, mailConfigured } = require('../utils/mailer');
 
 const router = express.Router();
@@ -93,6 +93,19 @@ router.post('/packet/:loadId', async (req, res) => {
     res.setHeader('Content-Disposition', `attachment; filename="${fileName(load, 'invoice-packet')}"`);
     if (skipped.length) res.setHeader('X-Skipped-Documents', encodeURIComponent(skipped.join(', ')));
     res.send(bytes);
+  } catch (err) { if (!res.headersSent) serverError(res, err); }
+});
+
+// POST /preview — a made-up load in one of the invoice styles, with the company's own details (not saved)
+router.post('/preview', async (req, res) => {
+  try {
+    const template = String(req.body?.template || '');
+    if (!TEMPLATES[template]) return res.status(400).json({ error: 'Pick one of the invoice styles.' });
+    const company = (await Company.findById(req.companyId).lean()) || {};
+    const pdf = await invoiceBuffer(sampleLoad(), company, validTimeZone(req.body?.timeZone), template);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="invoice-style-${template}.pdf"`);
+    res.send(pdf);
   } catch (err) { if (!res.headersSent) serverError(res, err); }
 });
 

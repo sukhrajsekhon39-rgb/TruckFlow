@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { format } from 'date-fns';
-import { Receipt, Landmark, UsersRound, Save, Send, X, Trash2, Clock } from 'lucide-react';
-import { authApi, apiError } from '../utils/api';
+import { Receipt, Landmark, UsersRound, Save, Send, X, Trash2, Clock, Check, Eye } from 'lucide-react';
+import { authApi, invoicesApi, apiError } from '../utils/api';
+import PdfViewerModal from '../components/PdfViewerModal';
 import { useAuth } from '../auth/AuthContext';
 import { rules } from '../utils/validate';
 
@@ -28,6 +29,95 @@ function Field({ id, label, error, hint, children }) {
       {children}
       {error ? <div className="field-error" role="alert">{error}</div> : hint ? <div className="settings-hint">{hint}</div> : null}
     </div>
+  );
+}
+
+// ── Invoice style ──
+// Same content in every style; the PDFs are drawn by server/utils/invoicePdf.js (TEMPLATES).
+// Each card is a small sketch of the page in that style's colours.
+const STYLES = [
+  { id: 'obsidian', name: 'Obsidian', blurb: 'Black bands, champagne gold, serif type',
+    v: { page: '#FFFFFF', band: '#0A0A0B', edge: '#C9A86C', head: '#FFFFFF', accent: '#C9A86C', ink: '#111113', total: '#0A0A0B', serif: true } },
+  { id: 'classic', name: 'Classic', blurb: 'Navy on white, a framed page, traditional serif',
+    v: { page: '#FFFFFF', band: 'transparent', edge: '#1F2A44', head: '#1F2A44', accent: '#9C2F2F', ink: '#1F2A44', total: 'outline', frame: '#1F2A44', serif: true } },
+  { id: 'minimal', name: 'Minimal', blurb: 'Black and white, clean sans-serif, no boxes',
+    v: { page: '#FFFFFF', band: 'transparent', edge: '#111111', head: '#111111', accent: '#8A8A8A', ink: '#111111', total: 'rule' } },
+  { id: 'highway', name: 'Highway', blurb: 'Deep blue and amber, diagonal stripes',
+    v: { page: '#FFFFFF', band: '#123A5C', edge: '#F2A900', head: '#FFFFFF', accent: '#F2A900', ink: '#123A5C', total: '#F2A900', pattern: 'stripes' } },
+  { id: 'ledger', name: 'Ledger', blurb: 'Cream paper, forest green, dotted grid',
+    v: { page: '#F8F4EA', band: 'transparent', edge: '#1F3A2C', head: '#1F3A2C', accent: '#B08A3E', ink: '#1F3A2C', total: '#1F3A2C', pattern: 'dots', serif: true } },
+  { id: 'terrain', name: 'Terrain', blurb: 'Slate and copper, topographic lines',
+    v: { page: '#FFFFFF', band: '#2B3138', edge: '#C46A35', head: '#FFFFFF', accent: '#E09163', ink: '#2B3138', total: '#2B3138', pattern: 'contours', serif: true } },
+];
+
+function StyleSketch({ v }) {
+  const style = {
+    '--pg': v.page, '--band': v.band, '--edge': v.edge, '--head': v.head, '--acc': v.accent, '--ink': v.ink,
+    '--tot': v.total === 'outline' || v.total === 'rule' ? 'transparent' : v.total, '--frame': v.frame || 'transparent',
+  };
+  return (
+    <span className={`inv-sketch${v.pattern ? ` has-${v.pattern}` : ''}${v.serif ? ' is-serif' : ''} total-${v.total === 'outline' || v.total === 'rule' ? v.total : 'fill'}`} style={style} aria-hidden="true">
+      <span className="inv-sk-head"><b>Aa</b><i /></span>
+      <span className="inv-sk-cols"><i /><i /></span>
+      <span className="inv-sk-lines"><i /><i /><i /></span>
+      <span className="inv-sk-total" />
+      <span className="inv-sk-foot" />
+    </span>
+  );
+}
+
+export function InvoiceStyleSection() {
+  const { company, user, setCompany } = useAuth();
+  const isOwner = user?.role === 'owner';
+  const current = company?.invoice?.template || 'obsidian';
+  const [saving, setSaving] = useState('');
+  const [previewing, setPreviewing] = useState('');
+  const [viewer, setViewer] = useState(null);
+
+  const choose = async id => {
+    if (!isOwner || id === current || saving) return;
+    setSaving(id);
+    try {
+      const { data } = await authApi.updateCompany({ invoice: { template: id } });
+      setCompany(data.company);
+      toast.success(`Invoices will use the ${STYLES.find(s => s.id === id)?.name} style`);
+    } catch (err) { toast.error(apiError(err)); } finally { setSaving(''); }
+  };
+  const preview = async id => {
+    setPreviewing(id);
+    try {
+      const { data } = await invoicesApi.preview(id);
+      setViewer({ url: URL.createObjectURL(data), filename: `Invoice style - ${STYLES.find(s => s.id === id)?.name}.pdf` });
+    } catch (err) { toast.error(apiError(err, 'Couldn’t make the preview. Try again.')); } finally { setPreviewing(''); }
+  };
+  const closeViewer = () => { if (viewer?.url) URL.revokeObjectURL(viewer.url); setViewer(null); };
+  const downloadViewer = () => { const a = document.createElement('a'); a.href = viewer.url; a.download = viewer.filename; a.click(); };
+
+  return (
+    <Section icon={Receipt} title="Invoice style" sub="How your invoice PDFs look. Every style has the same details; only the design changes.">
+      <div className="inv-styles" role="radiogroup" aria-label="Invoice style">
+        {STYLES.map(s => {
+          const on = s.id === current;
+          return (
+            <div key={s.id} className={`inv-style${on ? ' is-on' : ''}`}>
+              <button type="button" role="radio" aria-checked={on} className="inv-style-pick" onClick={() => choose(s.id)} disabled={!isOwner || !!saving}>
+                <StyleSketch v={s.v} />
+                <span className="inv-style-text">
+                  <strong>{s.name}{on && <span className="inv-style-check"><Check size={12} strokeWidth={2.6} /></span>}</strong>
+                  <small>{s.blurb}</small>
+                </span>
+                {saving === s.id && <span className="inv-style-saving"><span className="spinner" /></span>}
+              </button>
+              <button type="button" className="inv-style-preview" onClick={() => preview(s.id)} disabled={!!previewing}>
+                {previewing === s.id ? <span className="spinner" /> : <Eye size={13} />} Preview
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {!isOwner && <div className="settings-hint">Only the account owner can change the invoice style.</div>}
+      {viewer && <PdfViewerModal url={viewer.url} filename={viewer.filename} onClose={closeViewer} onDownload={downloadViewer} />}
+    </Section>
   );
 }
 

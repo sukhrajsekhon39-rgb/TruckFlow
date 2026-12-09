@@ -11,6 +11,7 @@ const {
   cleanEmail, validEmail, newResetToken, sha256, serverError,
 } = require('../utils/security');
 const { sendMail, appUrl } = require('../utils/mailer');
+const { TEMPLATES, DEFAULT_TEMPLATE } = require('../utils/invoicePdf');
 
 const router = express.Router();
 
@@ -36,6 +37,7 @@ const companyJSON = c => c && ({
   invoice: {
     terms: c.invoice?.terms ?? 30, remitTo: c.invoice?.remitTo || '', note: c.invoice?.note || '',
     detentionRate: c.invoice?.detentionRate ?? 0, freeTimeHours: c.invoice?.freeTimeHours ?? 2,
+    template: TEMPLATES[c.invoice?.template] ? c.invoice.template : DEFAULT_TEMPLATE,
   },
   factoring: {
     enabled: !!c.factoring?.enabled, name: c.factoring?.name || '', email: c.factoring?.email || '',
@@ -279,6 +281,10 @@ router.put('/company', requireAuth, requireOwner, async (req, res) => {
         if ('note' in inv) update['invoice.note'] = str(inv.note, 500);
         if ('detentionRate' in inv) update['invoice.detentionRate'] = num(inv.detentionRate, 0, 1000, 'detentionRate', 'Detention rate') ?? 0;
         if ('freeTimeHours' in inv) update['invoice.freeTimeHours'] = num(inv.freeTimeHours, 0, 12, 'freeTimeHours', 'Free time') ?? 2;
+        if ('template' in inv) {
+          if (!TEMPLATES[inv.template]) return res.status(400).json({ error: 'Pick one of the invoice styles.', field: 'template' });
+          update['invoice.template'] = inv.template;
+        }
       }
       const f = req.body?.factoring;
       if (f && typeof f === 'object') {

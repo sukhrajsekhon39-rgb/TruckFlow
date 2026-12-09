@@ -8,7 +8,7 @@ import { authApi, apiError } from '../utils/api';
 import { useAuth } from '../auth/AuthContext';
 import { PasswordRules, passwordOk } from '../auth/AuthShell';
 import useDocumentTitle from '../utils/useDocumentTitle';
-import { InvoicingSection, FactoringSection, TeamSection } from './SettingsBilling';
+import { InvoicingSection, InvoiceStyleSection, FactoringSection, TeamSection } from './SettingsBilling';
 import { rules, validateForm, focusFirstError } from '../utils/validate';
 
 function Section({ icon: Icon, title, sub, children, danger }) {
@@ -309,6 +309,7 @@ export default function Settings() {
       <div className="settings-stack">
         <CompanySection />
         <InvoicingSection />
+        <InvoiceStyleSection />
         <FactoringSection />
         <TeamSection />
         <ProfileSection />

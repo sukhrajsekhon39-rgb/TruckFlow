@@ -49,6 +49,8 @@ export const authApi = {
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export const invoicesApi = {
   emailStatus: () => api.get('/invoices/email-status'),
+  // A sample invoice in one of the styles, with the company's own details (a PDF blob)
+  preview: template => api.post('/invoices/preview', { template, timeZone: tz() }, { responseType: 'blob' }),
   send: (id, { to, cc, message }) => api.post(`/invoices/send/${id}`, { to, cc, message, timeZone: tz() }).then(changed),
 };
 

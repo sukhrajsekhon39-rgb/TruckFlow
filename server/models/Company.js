@@ -18,6 +18,7 @@ const companySchema = new mongoose.Schema({
     note:          { type: String, trim: true, maxlength: 500 },     // printed at the foot of every invoice
     detentionRate: { type: Number, min: 0, max: 1000, default: 0 },  // $ per hour after free time
     freeTimeHours: { type: Number, min: 0, max: 12, default: 2 },    // industry standard: 2 hours
+    template:      { type: String, trim: true, maxlength: 20 },      // invoice style (utils/invoicePdf TEMPLATES)
   },
   // Factoring: invoices are assigned to and paid to the factoring company
   factoring: {
