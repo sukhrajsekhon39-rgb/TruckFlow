@@ -52,6 +52,9 @@ app.use(compression());
 app.use(cookieParser());
 app.use(express.json({ limit: '1mb' }));
 
+// Health check for uptime pingers (keeps Render's free tier awake). No DB, no auth.
+app.get('/healthz', (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.type('text').send('ok'); });
+
 // API: CSRF guard, a general rate limit, and no caching of private data
 app.use('/api', csrfGuard);
 app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: 600, standardHeaders: 'draft-7', legacyHeaders: false }));
