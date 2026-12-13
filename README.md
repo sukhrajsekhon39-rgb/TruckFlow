@@ -17,7 +17,7 @@ A full-stack trucking company management app built with **React**, **Node.js/Exp
 ## Prerequisites
 
 Make sure you have installed:
-- [Node.js](https://nodejs.org) (v18 or newer)
+- [Node.js](https://nodejs.org) v20 or newer (with nvm, run `nvm use` in the project folder: it reads `.nvmrc`)
 - [MongoDB Community Edition](https://www.mongodb.com/try/download/community) for Mac
 
 ### Install & Start MongoDB on Mac
